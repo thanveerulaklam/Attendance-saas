@@ -141,6 +141,37 @@ export default function EmployeeWiseAttendanceModal({
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [employees, search]);
 
+  const orderedEmployees = useMemo(() => {
+    const sorted = [...(employees || [])].sort((a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''))
+    );
+    const map = new Map();
+    sorted.forEach((emp) => {
+      const branch = String(emp.branch_name || '').trim() || 'Unassigned branch';
+      if (!map.has(branch)) map.set(branch, []);
+      map.get(branch).push(emp);
+    });
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .flatMap(([, list]) => list);
+  }, [employees]);
+  const selectedIndex = selected
+    ? orderedEmployees.findIndex((emp) => String(emp.id) === String(selected.id))
+    : -1;
+  const previousEmployee = selectedIndex > 0 ? orderedEmployees[selectedIndex - 1] : null;
+  const nextEmployee =
+    selectedIndex >= 0 && selectedIndex < orderedEmployees.length - 1
+      ? orderedEmployees[selectedIndex + 1]
+      : null;
+
+  const goToEmployee = (emp) => {
+    if (!emp) return;
+    setSelected(emp);
+    setData(null);
+    setError(null);
+    setActionError(null);
+  };
+
   const employeeMonth = data?.employees?.[0] || null;
   const days = employeeMonth?.days || [];
   const weekOff = selected?.week_off_day == null || selected?.week_off_day === ''
@@ -209,7 +240,7 @@ export default function EmployeeWiseAttendanceModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {selected ? (
               <button
                 type="button"
@@ -219,19 +250,52 @@ export default function EmployeeWiseAttendanceModal({
                   setError(null);
                   setActionError(null);
                 }}
-                className="mb-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                className="mb-2 text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline"
               >
                 ← All employees
               </button>
             ) : null}
-            <h3 className="text-sm font-semibold text-slate-900">
-              {selected ? selected.name : 'Employee-wise attendance'}
-            </h3>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {selected
-                ? `${selected.employee_code || 'No code'}${selected.department ? ` · ${selected.department}` : ''} · fix missed punches for the whole month`
-                : 'Pick an employee to see every day this month and edit punch timings without changing the date.'}
-            </p>
+            {selected ? (
+              <div className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  disabled={!previousEmployee}
+                  onClick={() => goToEmployee(previousEmployee)}
+                  className="flex w-[34%] min-w-0 flex-col items-start rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left hover:border-primary-200 hover:bg-primary-50 disabled:cursor-default disabled:opacity-40 disabled:hover:border-slate-200 disabled:hover:bg-white"
+                >
+                  <span className="text-[10px] font-medium text-slate-400">Previous</span>
+                  <span className="w-full truncate text-[12px] font-medium text-slate-800">
+                    {previousEmployee ? previousEmployee.name : '—'}
+                  </span>
+                </button>
+                <div className="min-w-0 flex-1 px-1 text-center">
+                  <h3 className="truncate text-sm font-semibold text-slate-900">{selected.name}</h3>
+                  <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                    {selected.employee_code || 'No code'}
+                    {selected.department ? ` · ${selected.department}` : ''}
+                    {selectedIndex >= 0 ? ` · ${selectedIndex + 1} of ${orderedEmployees.length}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!nextEmployee}
+                  onClick={() => goToEmployee(nextEmployee)}
+                  className="flex w-[34%] min-w-0 flex-col items-end rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right hover:border-primary-200 hover:bg-primary-50 disabled:cursor-default disabled:opacity-40 disabled:hover:border-slate-200 disabled:hover:bg-white"
+                >
+                  <span className="text-[10px] font-medium text-slate-400">Next</span>
+                  <span className="w-full truncate text-[12px] font-medium text-slate-800">
+                    {nextEmployee ? nextEmployee.name : '—'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <h3 className="text-sm font-semibold text-slate-900">Employee-wise attendance</h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Pick an employee to see every day this month and edit punch timings without changing the date.
+                </p>
+              </>
+            )}
           </div>
           <button
             type="button"
