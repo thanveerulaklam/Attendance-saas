@@ -114,6 +114,21 @@ function hasLoanAdvanceRepayment(row) {
   return pending > 0 || deducted > 0;
 }
 
+function activeLoanDeduction(row) {
+  return Number(row?.active_loan_deduction || 0);
+}
+
+function hasLoanDeductionOption(row) {
+  return hasLoanAdvanceRepayment(row) || activeLoanDeduction(row) > 0;
+}
+
+function loanOptionAmount(row) {
+  if (isLoanAdvanceDeducted(row)) return Number(row?.deducted_loan_repayment || 0);
+  const pending = Number(row?.pending_loan_repayment || 0);
+  if (pending > 0) return pending;
+  return activeLoanDeduction(row);
+}
+
 function getPendingLoanRepayments(row) {
   const raw = row?.pending_loan_repayments;
   if (Array.isArray(raw)) return raw;
@@ -2085,8 +2100,9 @@ export default function PayrollPage() {
   const openLoanAdjustModal = async (row) => {
     if (!subscriptionAllowed || isLoanAdvanceDeducted(row)) return;
     const repayments = getPendingLoanRepayments(row);
-    if (!repayments.length) return;
     const scheduled = repayments.reduce((sum, repayment) => sum + Number(repayment.repayment_amount || 0), 0);
+    const suggested = scheduled > 0 ? scheduled : activeLoanDeduction(row);
+    if (suggested <= 0) return;
     setLoanAdjustModal({
       open: true,
       row,
@@ -2094,7 +2110,7 @@ export default function PayrollPage() {
       loans: [],
       loansLoading: true,
       selectedRepaymentId: null,
-      amount: String(scheduled),
+      amount: String(suggested),
       note: '',
     });
     try {
@@ -3041,7 +3057,7 @@ export default function PayrollPage() {
                                 ? `Diary −${fmt(getManualAdvanceAmount(row))}`
                                 : '+ Diary advance'}
                             </button>
-                            {hasLoanAdvanceRepayment(row) && (
+                            {hasLoanDeductionOption(row) && (
                               <label
                                 className={`inline-flex items-center justify-end gap-1.5 ${
                                   subscriptionAllowed && advanceUpdatingId !== row.id
@@ -3051,7 +3067,7 @@ export default function PayrollPage() {
                                 title={
                                   isLoanAdvanceDeducted(row)
                                     ? 'Loan advance deducted from net salary'
-                                    : 'Check to deduct loan advance from net salary'
+                                    : 'Check to deduct this loan from net salary'
                                 }
                               >
                                 <input
@@ -3073,16 +3089,16 @@ export default function PayrollPage() {
                                   }`}
                                 >
                                   {isLoanAdvanceDeducted(row) ? (
-                                    <>Loan −{fmt(Number(row.deducted_loan_repayment || 0))}</>
+                                    <>Loan −{fmt(loanOptionAmount(row))}</>
                                   ) : (
                                     <button
                                       type="button"
                                       disabled={!subscriptionAllowed || advanceUpdatingId === row.id}
                                       onClick={() => openLoanAdjustModal(row)}
                                       className="underline decoration-dotted underline-offset-2 hover:text-amber-700 disabled:opacity-50"
-                                      title="Click to set a partial loan repayment for this month"
+                                      title="Click to set how much of the loan to deduct this month"
                                     >
-                                      Loan −{fmt(Number(row.pending_loan_repayment || 0))}
+                                      Loan −{fmt(loanOptionAmount(row))}
                                     </button>
                                   )}
                                 </span>

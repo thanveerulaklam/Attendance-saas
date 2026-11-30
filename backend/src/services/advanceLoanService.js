@@ -454,6 +454,58 @@ async function syncFlexibleLoanDeduction(
 }
 
 /**
+ * Pending installments must not add up to more than the loan still owed.
+ * Moving a partial deduction used to stack the leftover onto the next installment
+ * until the schedule was larger than the balance.
+ */
+async function clampPendingInstallmentsToOutstanding(client, companyId, loanId, outstandingBalance) {
+  const outstanding = toMoney(outstandingBalance);
+  const pendingResult = await client.query(
+    `SELECT id, repayment_amount
+     FROM employee_advance_repayments
+     WHERE company_id = $1 AND loan_id = $2 AND status = 'pending'
+     ORDER BY year DESC, month DESC, id DESC
+     FOR UPDATE`,
+    [companyId, loanId]
+  );
+  const pending = pendingResult.rows;
+  const pendingTotal = toMoney(
+    pending.reduce((sum, row) => sum + Number(row.repayment_amount || 0), 0)
+  );
+  let excess = toMoney(pendingTotal - outstanding);
+  if (excess <= 0) return;
+
+  for (const row of pending) {
+    if (excess <= 0) break;
+    const amount = toMoney(row.repayment_amount);
+    const cut = toMoney(Math.min(amount, excess));
+    const left = toMoney(amount - cut);
+    const note = 'Reduced to the outstanding loan balance';
+    if (left <= 0) {
+      await client.query(
+        `UPDATE employee_advance_repayments
+         SET status = 'skipped',
+             notes = CASE WHEN notes IS NULL OR notes = '' THEN $3 ELSE notes || E'\n' || $3 END,
+             updated_at = NOW()
+         WHERE company_id = $1 AND id = $2 AND status = 'pending'`,
+        [companyId, row.id, note]
+      );
+    } else {
+      await client.query(
+        `UPDATE employee_advance_repayments
+         SET repayment_amount = $3,
+             suggested_amount = $3,
+             notes = CASE WHEN notes IS NULL OR notes = '' THEN $4 ELSE notes || E'\n' || $4 END,
+             updated_at = NOW()
+         WHERE company_id = $1 AND id = $2 AND status = 'pending'`,
+        [companyId, row.id, left, note]
+      );
+    }
+    excess = toMoney(excess - cut);
+  }
+}
+
+/**
  * Active loans with outstanding balance must always have a due pending installment
  * for the payroll month (or rolled forward from overdue months).
  */
@@ -479,6 +531,12 @@ async function ensureDueRepaymentsForPayrollMonth(companyId, payrollYear, payrol
     );
 
     for (const loan of loansResult.rows) {
+      await clampPendingInstallmentsToOutstanding(
+        client,
+        companyId,
+        loan.id,
+        loan.outstanding_balance
+      );
       if (isFlexibleLoan(loan)) {
         await syncFlexibleLoanDeduction(
           client,
@@ -1177,6 +1235,26 @@ async function revertRepaymentDeducted(companyId, repaymentId, opts = {}) {
   }
 }
 
+async function loanOutstandingBalance(client, companyId, loanId) {
+  const result = await client.query(
+    `SELECT outstanding_balance
+     FROM employee_advance_loans
+     WHERE company_id = $1 AND id = $2`,
+    [companyId, loanId]
+  );
+  return toMoney(result.rows[0]?.outstanding_balance || 0);
+}
+
+async function pendingInstallmentTotal(client, companyId, loanId) {
+  const result = await client.query(
+    `SELECT COALESCE(SUM(repayment_amount), 0) AS total
+     FROM employee_advance_repayments
+     WHERE company_id = $1 AND loan_id = $2 AND status = 'pending'`,
+    [companyId, loanId]
+  );
+  return toMoney(result.rows[0]?.total || 0);
+}
+
 async function rescheduleSkippedAmount(client, skippedRepayment, skippedAmount, note) {
   const companyId = skippedRepayment.company_id;
   const loanId = Number(skippedRepayment.loan_id);
@@ -1198,8 +1276,22 @@ async function rescheduleSkippedAmount(client, skippedRepayment, skippedAmount, 
 
   if (nextPendingResult.rowCount > 0) {
     const next = nextPendingResult.rows[0];
-    const newAmount = toMoney(Number(next.repayment_amount || 0) + skippedAmount);
-    const rescheduleNote = `Rescheduled ₹${skippedAmount} from ${skippedRepayment.month}/${skippedRepayment.year}`;
+    const outstanding = await loanOutstandingBalance(client, companyId, loanId);
+    const pendingSum = await pendingInstallmentTotal(client, companyId, loanId);
+    const room = toMoney(Math.max(0, outstanding - pendingSum));
+    const add = toMoney(Math.min(skippedAmount, room));
+    if (add <= 0) {
+      return {
+        rescheduled_to: {
+          year: next.year,
+          month: next.month,
+          repayment_amount: toMoney(next.repayment_amount),
+        },
+        created_installment: null,
+      };
+    }
+    const newAmount = toMoney(Number(next.repayment_amount || 0) + add);
+    const rescheduleNote = `Rescheduled ₹${add} from ${skippedRepayment.month}/${skippedRepayment.year}`;
     await client.query(
       `UPDATE employee_advance_repayments
        SET repayment_amount = $3,
@@ -1211,7 +1303,7 @@ async function rescheduleSkippedAmount(client, skippedRepayment, skippedAmount, 
         companyId,
         next.id,
         newAmount,
-        toMoney(Number(next.suggested_amount || 0) + skippedAmount),
+        toMoney(Number(next.suggested_amount || 0) + add),
         rescheduleNote,
       ]
     );
@@ -1231,6 +1323,12 @@ async function rescheduleSkippedAmount(client, skippedRepayment, skippedAmount, 
   );
   const lastScheduled = lastScheduledResult.rows[0] || skippedRepayment;
   const target = addCalendarMonths(lastScheduled.year, lastScheduled.month, 1);
+  const outstanding = await loanOutstandingBalance(client, companyId, loanId);
+  const pendingSum = await pendingInstallmentTotal(client, companyId, loanId);
+  const insertAmount = toMoney(Math.min(skippedAmount, Math.max(0, outstanding - pendingSum)));
+  if (insertAmount <= 0) {
+    return { rescheduled_to: null, created_installment: null };
+  }
 
   const inserted = await client.query(
     `INSERT INTO employee_advance_repayments (
@@ -1245,8 +1343,8 @@ async function rescheduleSkippedAmount(client, skippedRepayment, skippedAmount, 
       loanId,
       target.year,
       target.month,
-      skippedAmount,
-      skippedAmount,
+      insertAmount,
+      insertAmount,
       note ? `Rescheduled from ${skippedRepayment.month}/${skippedRepayment.year}: ${note}` : `Rescheduled from ${skippedRepayment.month}/${skippedRepayment.year}`,
     ]
   );
@@ -1926,14 +2024,37 @@ async function pullOutstandingIntoMonth(client, companyId, employeeId, year, mon
         [companyId, thisMonth.id, toMoney(thisAmount + add), note]
       );
     } else {
-      await client.query(
-        `INSERT INTO employee_advance_repayments (
-           company_id, employee_id, loan_id, year, month,
-           repayment_amount, suggested_amount, status, notes, is_overridden
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $6, 'pending', $7, true)`,
-        [companyId, loan.employee_id, loan.id, Number(year), Number(month), add, note]
+      const occupied = await client.query(
+        `SELECT id, status
+         FROM employee_advance_repayments
+         WHERE company_id = $1 AND loan_id = $2 AND year = $3 AND month = $4
+         FOR UPDATE`,
+        [companyId, loan.id, Number(year), Number(month)]
       );
+      if (occupied.rowCount > 0 && occupied.rows[0].status === 'skipped') {
+        await client.query(
+          `UPDATE employee_advance_repayments
+           SET status = 'pending',
+               repayment_amount = $3,
+               suggested_amount = $3,
+               is_overridden = true,
+               notes = CASE WHEN notes IS NULL OR notes = '' THEN $4 ELSE notes || E'\n' || $4 END,
+               updated_at = NOW()
+           WHERE company_id = $1 AND id = $2`,
+          [companyId, occupied.rows[0].id, add, note]
+        );
+      } else if (occupied.rowCount > 0) {
+        continue;
+      } else {
+        await client.query(
+          `INSERT INTO employee_advance_repayments (
+             company_id, employee_id, loan_id, year, month,
+             repayment_amount, suggested_amount, status, notes, is_overridden
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $6, 'pending', $7, true)`,
+          [companyId, loan.employee_id, loan.id, Number(year), Number(month), add, note]
+        );
+      }
     }
 
     let toReduce = add;
@@ -1972,6 +2093,55 @@ async function pullOutstandingIntoMonth(client, companyId, employeeId, year, mon
     throw new AppError('Amount cannot exceed the outstanding balance', 400);
   }
   return toMoney(extra);
+}
+
+/**
+ * Payroll month has an active loan but no installment sitting on it yet.
+ * Stage one installment (or the remaining balance) so the checkbox can deduct it.
+ * The box stays unchecked until payroll asks for the deduction.
+ */
+async function stageUnscheduledLoanDeduction(client, companyId, employeeId, year, month) {
+  const pending = await client.query(
+    `SELECT COALESCE(SUM(repayment_amount), 0) AS total
+     FROM employee_advance_repayments
+     WHERE company_id = $1
+       AND employee_id = $2
+       AND year = $3
+       AND month = $4
+       AND status = 'pending'`,
+    [companyId, Number(employeeId), Number(year), Number(month)]
+  );
+  if (toMoney(pending.rows[0]?.total || 0) > 0) return 0;
+
+  const suggested = await client.query(
+    `SELECT COALESCE(SUM(
+       CASE
+         WHEN monthly_installment > 0
+           THEN LEAST(monthly_installment, outstanding_balance)
+         ELSE outstanding_balance
+       END
+     ), 0) AS total
+     FROM employee_advance_loans
+     WHERE company_id = $1
+       AND employee_id = $2
+       AND status IN ('active', 'on_hold')
+       AND outstanding_balance > 0
+       AND loan_date <= (MAKE_DATE($3::int, $4::int, 1) + INTERVAL '1 month' - INTERVAL '1 day')::date`,
+    [companyId, Number(employeeId), Number(year), Number(month)]
+  );
+  const amount = toMoney(suggested.rows[0]?.total || 0);
+  if (amount <= 0) return 0;
+
+  await pullOutstandingIntoMonth(
+    client,
+    companyId,
+    employeeId,
+    year,
+    month,
+    amount,
+    'Checked on payroll'
+  );
+  return amount;
 }
 
 /**
@@ -2135,6 +2305,7 @@ module.exports = {
   deleteLoan,
   recordEmployeeMonthRepayment,
   adjustEmployeeMonthDeduction,
+  stageUnscheduledLoanDeduction,
   addCalendarMonths,
   isBeforeMonth,
   isAfterMonth,

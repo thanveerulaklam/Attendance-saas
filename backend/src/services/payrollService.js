@@ -21,7 +21,7 @@ const {
 const { getWeeklyOffs } = require('./holidayService');
 const { applyHolidayOverrides, ymdFromDb } = require('../utils/holidayDayOverrides');
 const { getAdvanceForEmployeeMonth } = require('./advanceService');
-const { markRepaymentDeducted, revertRepaymentDeducted, ensureDueRepaymentsForPayrollMonth } = require('./advanceLoanService');
+const { markRepaymentDeducted, revertRepaymentDeducted, ensureDueRepaymentsForPayrollMonth, stageUnscheduledLoanDeduction } = require('./advanceLoanService');
 const { loadOverridesMap, normalizeAttendanceDateKey } = require('./attendanceOverrideService');
 const { isShiftRotationEnabled } = require('./shiftRotationPolicyService');
 const {
@@ -2349,6 +2349,19 @@ async function listWeeklyPayrollRecords(
           AND r.year = EXTRACT(YEAR FROM w.week_end_date)::int
           AND r.month = EXTRACT(MONTH FROM w.week_end_date)::int
           AND r.status = 'pending') AS pending_loan_repayments,
+       (SELECT COALESCE(SUM(
+          CASE
+            WHEN l.monthly_installment > 0
+              THEN LEAST(l.monthly_installment, l.outstanding_balance)
+            ELSE l.outstanding_balance
+          END
+        ), 0)
+        FROM employee_advance_loans l
+        WHERE l.company_id = w.company_id
+          AND l.employee_id = w.employee_id
+          AND l.status IN ('active', 'on_hold')
+          AND l.outstanding_balance > 0
+          AND l.loan_date <= w.week_end_date) AS active_loan_deduction,
        (SELECT COALESCE(a.amount, 0)
         FROM employee_advances a
         WHERE a.company_id = w.company_id
@@ -3665,6 +3678,19 @@ async function listPayrollRecords(
            AND r.year = p.year
            AND r.month = p.month
            AND r.status = 'pending') AS pending_loan_repayments,
+        (SELECT COALESCE(SUM(
+           CASE
+             WHEN l.monthly_installment > 0
+               THEN LEAST(l.monthly_installment, l.outstanding_balance)
+             ELSE l.outstanding_balance
+           END
+         ), 0)
+         FROM employee_advance_loans l
+         WHERE l.company_id = p.company_id
+           AND l.employee_id = p.employee_id
+           AND l.status IN ('active', 'on_hold')
+           AND l.outstanding_balance > 0
+           AND l.loan_date <= (MAKE_DATE(p.year, p.month, 1) + INTERVAL '1 month' - INTERVAL '1 day')::date) AS active_loan_deduction,
         (SELECT COALESCE(a.amount, 0)
          FROM employee_advances a
          WHERE a.company_id = p.company_id
@@ -3961,6 +3987,7 @@ async function setMonthlyPayrollAdvanceDeduction(companyId, payrollId, deduct, o
 
     if (deduct) {
       await ensureDueRepaymentsForPayrollMonth(companyId, year, month, { client });
+      await stageUnscheduledLoanDeduction(client, companyId, employeeId, year, month);
       const pendingRows = await fetchLoanRepaymentsForPeriod(
         client,
         companyId,
@@ -4068,6 +4095,7 @@ async function setWeeklyPayrollAdvanceDeduction(companyId, payrollId, deduct, op
 
     if (deduct) {
       await ensureDueRepaymentsForPayrollMonth(companyId, year, month, { client });
+      await stageUnscheduledLoanDeduction(client, companyId, employeeId, year, month);
       const pendingRows = await fetchLoanRepaymentsForPeriod(
         client,
         companyId,
