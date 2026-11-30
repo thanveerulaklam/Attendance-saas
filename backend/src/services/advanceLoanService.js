@@ -115,6 +115,37 @@ function repaymentWasAutoRolled(row) {
     || /Moved to \d+\/\d+ for payroll/.test(notes);
 }
 
+function monthOfInstant(value, timeZone = 'Asia/Kolkata') {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timeZone || 'Asia/Kolkata',
+    year: 'numeric',
+    month: 'numeric',
+  }).formatToParts(date);
+  const year = Number(parts.find((part) => part.type === 'year')?.value);
+  const month = Number(parts.find((part) => part.type === 'month')?.value);
+  if (!year || !month) return null;
+  return { year, month };
+}
+
+function repaymentWasAutoMovedTo(row, year, month) {
+  return String(row?.notes || '').includes(
+    `Moved to ${Number(month)}/${Number(year)} for payroll`
+  );
+}
+
+/**
+ * A flexible loan given this month can be dragged onto an older unpaid payroll
+ * just by opening that older month. That installment belongs on the later month.
+ */
+function flexibleInstallmentWasDraggedBackward(row, year, month, loan, timeZone) {
+  if (!repaymentWasAutoMovedTo(row, year, month)) return false;
+  const created = monthOfInstant(loan?.created_at, timeZone);
+  if (!created) return false;
+  return isAfterMonth(created.year, created.month, Number(year), Number(month));
+}
+
 /** Payroll for this month still has an unpaid balance, so its loan installment should stay here. */
 async function payrollMonthIsStillOpen(client, companyId, employeeId, year, month) {
   const result = await client.query(
@@ -304,10 +335,22 @@ async function syncFlexibleLoanDeduction(
     isBeforeMonth(primaryYear, primaryMonth, ty, tm) ||
     isAfterMonth(primaryYear, primaryMonth, ty, tm);
 
+  // Opening an older payroll month must not pull this month's loan deduction backward.
+  if (pending.length === 1 && isAfterMonth(primaryYear, primaryMonth, ty, tm)) {
+    return;
+  }
+
   if (
     needsMove
     && pending.length === 1
     && isBeforeMonth(primaryYear, primaryMonth, ty, tm)
+    && !flexibleInstallmentWasDraggedBackward(
+      primary,
+      primaryYear,
+      primaryMonth,
+      loan,
+      currentYm.timezone
+    )
     && await payrollMonthIsStillOpen(client, companyId, loan.employee_id, primaryYear, primaryMonth)
   ) {
     return;
@@ -427,7 +470,7 @@ async function ensureDueRepaymentsForPayrollMonth(companyId, payrollYear, payrol
     const payrollIsFuture = isAfterMonth(py, pm, currentYm.year, currentYm.month);
 
     const loansResult = await client.query(
-      `SELECT id, employee_id, monthly_installment, outstanding_balance, total_installments
+      `SELECT id, employee_id, monthly_installment, outstanding_balance, total_installments, created_at
        FROM employee_advance_loans
        WHERE company_id = $1
          AND status IN ('active', 'on_hold')
@@ -2096,5 +2139,6 @@ module.exports = {
   isBeforeMonth,
   isAfterMonth,
   isFlexibleLoan,
+  flexibleInstallmentWasDraggedBackward,
   ensureDueRepaymentsForPayrollMonth,
 };
