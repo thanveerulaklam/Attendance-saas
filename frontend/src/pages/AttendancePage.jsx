@@ -18,6 +18,7 @@ import {
   mergeBranchLists,
   normalizeBranchesPayload,
 } from '../utils/branchOptions';
+import EmployeeWiseAttendanceModal from '../components/attendance/EmployeeWiseAttendanceModal';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -131,6 +132,7 @@ export default function AttendancePage() {
   const [dailyLoading, setDailyLoading] = useState(false);
   const [error, setError] = useState(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [employeeWiseOpen, setEmployeeWiseOpen] = useState(false);
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualError, setManualError] = useState(null);
   const [manualSuccess, setManualSuccess] = useAutoDismiss(null);
@@ -168,7 +170,7 @@ export default function AttendancePage() {
     let isMounted = true;
     const fetchEmployees = async () => {
       try {
-        const res = await authFetch('/api/employees?limit=200', {
+        const res = await authFetch('/api/employees?limit=500', {
           headers: { 'Content-Type': 'application/json' },
         });
         if (!res.ok) return;
@@ -328,6 +330,26 @@ export default function AttendancePage() {
       ),
     [employeesForBranch]
   );
+
+  const employeesForEmployeeWise = useMemo(() => {
+    if (employeesForManualAttendance.length > 0) return employeesForManualAttendance;
+    const seen = new Set();
+    return (dailyData || []).reduce((list, row) => {
+      const id = row?.employee_id;
+      if (id == null || seen.has(id)) return list;
+      seen.add(id);
+      list.push({
+        id,
+        name: row.name,
+        employee_code: row.employee_code,
+        branch_id: row.branch_id,
+        branch_name: row.branch_name,
+        department: row.department || null,
+        status: 'active',
+      });
+      return list;
+    }, []);
+  }, [employeesForManualAttendance, dailyData]);
 
   useEffect(() => {
     let isMounted = true;
@@ -644,6 +666,31 @@ export default function AttendancePage() {
     setManualForm((f) => ({ ...f, selected_ids: [] }));
   };
 
+  const openEmployeeEditTimings = (employee, day) => {
+    const punchesList = (day?.punches || [])
+      .filter((p) => p && p.id != null)
+      .map((p) => ({
+        id: p.id,
+        punch_time: p.punch_time,
+        punch_type: (p.punch_type || 'in').toLowerCase(),
+      }));
+    setEditPunchData({
+      employeeId: employee.id,
+      employeeName: employee.name,
+      date: day.date,
+      punches: punchesList,
+    });
+    setEditPunchEdits(
+      punchesList.map((p) => ({
+        id: p.id,
+        time: formatTimeForInput(new Date(p.punch_time)),
+        punch_type: (p.punch_type || 'in').toLowerCase(),
+      }))
+    );
+    setEditPunchError(null);
+    setEditPunchOpen(true);
+  };
+
   const openManualModal = () => {
     setManualError(null);
     setManualSuccess(null);
@@ -739,6 +786,13 @@ export default function AttendancePage() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setEmployeeWiseOpen(true)}
+              className="w-full sm:w-auto shrink-0 rounded-lg border border-primary-200 bg-primary-50 px-3 py-1.5 text-[11px] font-medium text-primary-800 shadow-sm hover:border-primary-300 hover:bg-primary-100"
+            >
+              Employee-wise attendance
+            </button>
             <button
               type="button"
               onClick={openManualModal}
@@ -1522,10 +1576,20 @@ export default function AttendancePage() {
         </div>
       )}
 
+      <EmployeeWiseAttendanceModal
+        open={employeeWiseOpen}
+        onClose={() => setEmployeeWiseOpen(false)}
+        employees={employeesForEmployeeWise}
+        companyTz={companyTz}
+        refreshKey={refreshKey}
+        onEditTimings={openEmployeeEditTimings}
+        onChanged={refreshAfterManual}
+      />
+
       {/* Edit punch timings modal */}
       {editPunchOpen && editPunchData && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"
           onClick={() => !editPunchSubmitting && setEditPunchOpen(false)}
         >
           <div
@@ -1543,6 +1607,11 @@ export default function AttendancePage() {
                 <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
                   {editPunchError}
                 </div>
+              )}
+              {editPunchEdits.length === 0 && (
+                <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-[11px] text-slate-500">
+                  No punches on this day. Add the missed IN and OUT, then save.
+                </p>
               )}
               {editPunchEdits.map((edit, idx) => (
                 <div

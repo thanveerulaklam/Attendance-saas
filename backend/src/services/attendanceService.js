@@ -1279,7 +1279,7 @@ async function getMonthlyAttendance(
     const bfDevM = deviceFilterSql(deviceFilter, 5);
     const punchDateSqlM = sqlPunchLocalDate(getActiveCompanyTimezone());
     const logsResult = await client.query(
-      `SELECT employee_id, punch_time, punch_type, device_id
+      `SELECT id, employee_id, punch_time, punch_type, device_id
        FROM attendance_logs
        WHERE company_id = $1
          AND employee_id = ANY($2::bigint[])
@@ -1313,6 +1313,7 @@ async function getMonthlyAttendance(
       const byDay = logsByEmployeeAndDay.get(eid);
       if (!byDay.has(key)) byDay.set(key, []);
       byDay.get(key).push({
+        id: row.id,
         punch_time: row.punch_time,
         punch_type: row.punch_type,
         device_id: row.device_id || null,
@@ -1411,6 +1412,7 @@ async function getMonthlyAttendance(
           first_in_time: status.firstInTime ? status.firstInTime.toISOString() : null,
           last_out_time: status.lastOutTime ? status.lastOutTime.toISOString() : null,
           punches: dayLogs.map((l) => ({
+            id: l.id,
             punch_time: l.punch_time,
             punch_type: (l.punch_type || '').toLowerCase(),
             device_id: l.device_id || null,
