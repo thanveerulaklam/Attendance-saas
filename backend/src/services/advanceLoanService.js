@@ -297,7 +297,7 @@ async function syncFlexibleLoanDeduction(
   if (amount <= 0) return;
 
   const pendingResult = await client.query(
-    `SELECT id, year, month, repayment_amount
+    `SELECT id, year, month, repayment_amount, notes
      FROM employee_advance_repayments
      WHERE company_id = $1 AND loan_id = $2 AND status = 'pending'
      ORDER BY year ASC, month ASC`,
