@@ -170,7 +170,12 @@ const kioskMarkPunch = asyncHandler(async (req, res) => {
       message: 'employee_id is required',
     });
   }
-  const result = await processKioskIdentifiedPunch(req.kiosk, employeeId, req.ip);
+  const result = await processKioskIdentifiedPunch(
+    req.kiosk,
+    employeeId,
+    req.ip,
+    req.body?.punch_time
+  );
   return res.json({ success: true, data: result });
 });
 

@@ -56,7 +56,7 @@ export async function flushPunchQueue() {
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     try {
-      await markKioskPunch(item.employeeId);
+      await markKioskPunch(item.employeeId, new Date(item.savedAt).toISOString());
     } catch (err) {
       const code = (err as { code?: string }).code;
       if (code === 'DUPLICATE_PUNCH') continue;

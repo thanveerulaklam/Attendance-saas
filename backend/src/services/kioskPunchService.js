@@ -14,6 +14,31 @@ const { computeFaceDescriptor, matchDescriptor } = require('./faceRecognitionSer
 const { listBranchFaceCandidates, getEnrollment } = require('./faceEnrollmentService');
 const { touchKioskSeen, normalizeDuplicatePunchSeconds, normalizeMinRecognizeSeconds } = require('./kioskDeviceService');
 
+const KIOSK_PUNCH_MAX_FUTURE_MS = 2 * 60 * 1000;
+const KIOSK_PUNCH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Live punches omit punch_time and use the server clock.
+ * Offline uploads send the tablet time from when the face was recognized.
+ */
+function resolveKioskPunchTime(rawPunchTime, now = new Date()) {
+  if (rawPunchTime == null || rawPunchTime === '') {
+    return now;
+  }
+  const punchTime = new Date(rawPunchTime);
+  if (Number.isNaN(punchTime.getTime())) {
+    throw mobileReject('INVALID_PUNCH_TIME', 'Punch time is not a valid timestamp.', 400);
+  }
+  const delta = punchTime.getTime() - now.getTime();
+  if (delta > KIOSK_PUNCH_MAX_FUTURE_MS) {
+    throw mobileReject('INVALID_PUNCH_TIME', 'Punch time is too far in the future.', 400);
+  }
+  if (now.getTime() - punchTime.getTime() > KIOSK_PUNCH_MAX_AGE_MS) {
+    throw mobileReject('INVALID_PUNCH_TIME', 'Punch time is too old to record.', 400);
+  }
+  return punchTime;
+}
+
 function assertKioskPunchAllowed({ company, branch, employee, kioskBranchId }) {
   if (!company.mobile_attendance_enabled) {
     throw mobileReject('MOBILE_DISABLED', 'Mobile attendance is not enabled for your company.', 403);
@@ -69,11 +94,17 @@ async function recognizeKioskFace(kiosk, imageBuffer) {
   };
 }
 
-async function recordKioskAttendance({ kiosk, employee, clientIp, matchDistance = null }) {
+async function recordKioskAttendance({
+  kiosk,
+  employee,
+  clientIp,
+  matchDistance = null,
+  punchTime: requestedPunchTime = null,
+}) {
   const companyId = kiosk.company_id;
   const branchId = kiosk.branch_id;
   const employeeId = employee.id;
-  const punchTime = new Date();
+  const punchTime = resolveKioskPunchTime(requestedPunchTime);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -88,10 +119,11 @@ async function recordKioskAttendance({ kiosk, employee, clientIp, matchDistance 
        WHERE company_id = $1
          AND employee_id = $2
          AND device_id = 'kiosk'
-         AND punch_time >= NOW() - ($3::int * INTERVAL '1 second')
+         AND punch_time >= $4::timestamptz - ($3::int * INTERVAL '1 second')
+         AND punch_time <= $4::timestamptz + ($3::int * INTERVAL '1 second')
        ORDER BY punch_time DESC
        LIMIT 1`,
-      [companyId, employeeId, cooldownSeconds]
+      [companyId, employeeId, cooldownSeconds, punchTime.toISOString()]
     );
     if (recentResult.rowCount > 0) {
       throw mobileReject(
@@ -194,7 +226,7 @@ async function processKioskFacePunch(kiosk, imageBuffer, clientIp) {
  * Tablet already matched the face. Store the punch only — same cost as a biometric push.
  * The employee must already have a face enrolled at this kiosk branch.
  */
-async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp) {
+async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp, rawPunchTime) {
   const companyId = kiosk.company_id;
   const branchId = kiosk.branch_id;
   const company = await loadCompanyForMobile(companyId);
@@ -209,7 +241,12 @@ async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp) {
       422
     );
   }
-  return recordKioskAttendance({ kiosk, employee, clientIp });
+  return recordKioskAttendance({
+    kiosk,
+    employee,
+    clientIp,
+    punchTime: rawPunchTime,
+  });
 }
 
 module.exports = {
@@ -217,4 +254,5 @@ module.exports = {
   processKioskFacePunch,
   processKioskIdentifiedPunch,
   assertKioskPunchAllowed,
+  resolveKioskPunchTime,
 };

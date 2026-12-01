@@ -377,7 +377,9 @@ export async function fetchKioskFaceGallery() {
   };
 }
 
-export async function markKioskPunch(employeeId: number) {
+export async function markKioskPunch(employeeId: number, punchTime?: string) {
+  const body: { employee_id: number; punch_time?: string } = { employee_id: employeeId };
+  if (punchTime) body.punch_time = punchTime;
   const res = await kioskFetch<{
     success: boolean;
     data: {
@@ -390,7 +392,7 @@ export async function markKioskPunch(employeeId: number) {
     };
   }>('/api/kiosk/mark', {
     method: 'POST',
-    body: JSON.stringify({ employee_id: employeeId }),
+    body: JSON.stringify(body),
   });
   return res.data;
 }
