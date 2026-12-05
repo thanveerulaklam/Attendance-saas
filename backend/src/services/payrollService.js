@@ -1927,7 +1927,15 @@ async function generateWeeklyPayroll(
     await assertEmployeePayrollScope(companyId, employeeId, allowedBranchIds);
 
     if (employee.status !== 'active') {
-      throw new AppError('Cannot generate payroll for inactive employee', 400);
+      const existingWeek = await client.query(
+        `SELECT id
+         FROM weekly_payroll_records
+         WHERE company_id = $1 AND employee_id = $2 AND week_start_date = $3`,
+        [companyId, employeeId, weekStart]
+      );
+      if (existingWeek.rowCount === 0) {
+        throw new AppError('Cannot generate payroll for inactive employee', 400);
+      }
     }
 
     const todayStr = todayYmd();
@@ -2190,25 +2198,43 @@ async function generateWeeklyPayrollForAllActive(companyId, weekStartDateStr, pa
       employeeIds = [];
     } else if (allowedBranchIds != null) {
       const result = await client.query(
-        `SELECT id
-         FROM employees
-         WHERE company_id = $1
-           AND status = 'active'
-           AND payroll_frequency = 'weekly'
-           AND branch_id = ANY($2::bigint[])
-         ORDER BY id`,
-        [companyId, allowedBranchIds]
+        `SELECT e.id
+         FROM employees e
+         WHERE e.company_id = $1
+           AND e.payroll_frequency = 'weekly'
+           AND e.branch_id = ANY($2::bigint[])
+           AND (
+             e.status = 'active'
+             OR EXISTS (
+               SELECT 1
+               FROM weekly_payroll_records w
+               WHERE w.company_id = e.company_id
+                 AND w.employee_id = e.id
+                 AND w.week_start_date = $3
+             )
+           )
+         ORDER BY e.id`,
+        [companyId, allowedBranchIds, weekStart]
       );
       employeeIds = result.rows.map((r) => r.id);
     } else {
       const result = await client.query(
-        `SELECT id
-         FROM employees
-         WHERE company_id = $1
-           AND status = 'active'
-           AND payroll_frequency = 'weekly'
-         ORDER BY id`,
-        [companyId]
+        `SELECT e.id
+         FROM employees e
+         WHERE e.company_id = $1
+           AND e.payroll_frequency = 'weekly'
+           AND (
+             e.status = 'active'
+             OR EXISTS (
+               SELECT 1
+               FROM weekly_payroll_records w
+               WHERE w.company_id = e.company_id
+                 AND w.employee_id = e.id
+                 AND w.week_start_date = $2
+             )
+           )
+         ORDER BY e.id`,
+        [companyId, weekStart]
       );
       employeeIds = result.rows.map((r) => r.id);
     }
