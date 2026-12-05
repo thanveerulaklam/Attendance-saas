@@ -89,7 +89,7 @@ export function sabariPayslipExplanation(explanation, money) {
     'Inside hours are punch pairs on that date. The first punch is In, the next is Out, then In, then Out. The gap between an Out and the next In, such as lunch, is not paid. One punch on its own adds no hours.',
     `Late means the first punch is after ${explanation.shiftStart || '10:00'}. The late fine is ${money(explanation.lateDeduction)} that day. A punch at ${explanation.shiftStart || '10:00'} exactly is not late.`,
     `Required hours are ${required}. A day with punches under that is a short day, and the short fine is ${money(explanation.shortDeduction)}. The hours worked are still paid.`,
-    `Overtime is a flat ${money(explanation.otAmount)}, only when inside hours are above ${formatSabariHours(explanation.otAboveHours)}. Those extra hours are still included in the hourly pay.`,
+    `Overtime is a flat ${money(explanation.otAmount)}, only on Monday to Saturday, when inside hours are above ${formatSabariHours(explanation.otAboveHours)}. Sunday has no overtime. Those extra hours are still included in the hourly pay.`,
     `Sunday bonus is ${money(explanation.sundayBonus)}, only when Sunday meets ${required} hours and is not late.`,
     `A Sunday with no punches is fined ${money(explanation.sundayAbsence ?? explanation.sundayBonus)}, unless that whole Sunday–Saturday week has no punches. A Sunday that is the week-off is not fined. A Sunday with any punches is not this fine.`,
     `${weekOffSentence(explanation)} Full-week bonus is ${money(explanation.fullWeekBonus)}, only when every required day meets ${required} hours and is not late.`,

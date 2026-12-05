@@ -234,6 +234,28 @@ test('Sunday bonus needs the minimum hours and no late punch', () => {
   assert.equal(lady.sundayBonus, 200);
 });
 
+test('Sunday pays the Sunday bonus and no overtime', () => {
+  const man = calculateSriSabari(base({
+    rangeStart: '2026-09-27',
+    rangeEnd: '2026-09-27',
+    punches: shift('2026-09-27', 10, 0, 23, 30),
+  }));
+  assert.equal(man.sundayBonus, 300);
+  assert.equal(man.otPay, 0);
+  assert.equal(man.hourlyPay, 675);
+
+  const woman = calculateSriSabari(base({
+    gender: 'female',
+    hourlyRate: 40,
+    rangeStart: '2026-09-27',
+    rangeEnd: '2026-09-27',
+    punches: shift('2026-09-27', 10, 0, 22, 0),
+  }));
+  assert.equal(woman.sundayBonus, 200);
+  assert.equal(woman.otPay, 0);
+  assert.equal(woman.hourlyPay, 480);
+});
+
 test('an absent Sunday deducts 300 for a man and 200 for a woman', () => {
   const workedWeek = ['2026-09-28', '2026-09-29', '2026-09-30', '2026-10-01', '2026-10-02', '2026-10-03']
     .flatMap((date) => shift(date, 10, 0, 21, 0));

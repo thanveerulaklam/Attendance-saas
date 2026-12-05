@@ -174,8 +174,8 @@ function dayFacts(date, hours, firstMinutes, config, gender) {
   const late = inside > 0 && isLate(firstMinutes, config);
   const short = inside > 0 && inside < required;
   const absent = inside <= 0;
-  const ot = inside > otRule.aboveHours;
   const sunday = weekday(date) === 0;
+  const ot = !sunday && inside > otRule.aboveHours;
   const sundayBonus =
     sunday && !late && !short && !absent && inside >= required ? config.sundayBonus[gender] : 0;
   return {
