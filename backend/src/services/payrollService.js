@@ -2781,7 +2781,15 @@ async function generateMonthlyPayroll(companyId, employeeId, year, month, payrol
     await assertEmployeePayrollScope(companyId, employeeId, allowedBranchIds);
 
     if (employee.status !== 'active') {
-      throw new AppError('Cannot generate payroll for inactive employee', 400);
+      const existingMonth = await client.query(
+        `SELECT id
+         FROM payroll_records
+         WHERE company_id = $1 AND employee_id = $2 AND year = $3 AND month = $4`,
+        [companyId, employeeId, year, month]
+      );
+      if (existingMonth.rowCount === 0) {
+        throw new AppError('Cannot generate payroll for inactive employee', 400);
+      }
     }
 
     if (String(employee.payroll_frequency || 'monthly').toLowerCase() !== 'monthly') {
@@ -3784,24 +3792,45 @@ async function generateMonthlyPayrollForAllActive(companyId, year, month, payrol
       employeeIds = [];
     } else if (allowedBranchIds != null) {
       const result = await client.query(
-        `SELECT id FROM employees
-         WHERE company_id = $1
-           AND status = 'active'
-           AND payroll_frequency = 'monthly'
-           AND branch_id = ANY($2::bigint[])
-         ORDER BY id`,
-        [companyId, allowedBranchIds]
+        `SELECT e.id
+         FROM employees e
+         WHERE e.company_id = $1
+           AND e.payroll_frequency = 'monthly'
+           AND e.branch_id = ANY($2::bigint[])
+           AND (
+             e.status = 'active'
+             OR EXISTS (
+               SELECT 1
+               FROM payroll_records p
+               WHERE p.company_id = e.company_id
+                 AND p.employee_id = e.id
+                 AND p.year = $3
+                 AND p.month = $4
+             )
+           )
+         ORDER BY e.id`,
+        [companyId, allowedBranchIds, year, month]
       );
       employeeIds = result.rows.map((r) => r.id);
     } else {
       const result = await client.query(
-        `SELECT id
-         FROM employees
-         WHERE company_id = $1
-           AND status = 'active'
-           AND payroll_frequency = 'monthly'
-         ORDER BY id`,
-        [companyId]
+        `SELECT e.id
+         FROM employees e
+         WHERE e.company_id = $1
+           AND e.payroll_frequency = 'monthly'
+           AND (
+             e.status = 'active'
+             OR EXISTS (
+               SELECT 1
+               FROM payroll_records p
+               WHERE p.company_id = e.company_id
+                 AND p.employee_id = e.id
+                 AND p.year = $2
+                 AND p.month = $3
+             )
+           )
+         ORDER BY e.id`,
+        [companyId, year, month]
       );
       employeeIds = result.rows.map((r) => r.id);
     }
