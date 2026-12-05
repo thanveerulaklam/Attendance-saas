@@ -235,21 +235,25 @@ test('Sunday bonus needs the minimum hours and no late punch', () => {
 });
 
 test('an absent Sunday deducts 300 for a man and 200 for a woman', () => {
+  const workedWeek = ['2026-09-28', '2026-09-29', '2026-09-30', '2026-10-01', '2026-10-02', '2026-10-03']
+    .flatMap((date) => shift(date, 10, 0, 21, 0));
   const man = calculateSriSabari(base({
     rangeStart: '2026-09-27',
-    rangeEnd: '2026-09-27',
-    punches: [],
+    rangeEnd: '2026-10-03',
+    punches: workedWeek,
   }));
   assert.equal(man.sundayAbsentDeduction, 300);
+  assert.equal(man.absenceDeduction, 0);
   assert.equal(man.sundayBonus, 0);
 
   const woman = calculateSriSabari(base({
     gender: 'female',
     rangeStart: '2026-09-27',
-    rangeEnd: '2026-09-27',
-    punches: [],
+    rangeEnd: '2026-10-03',
+    punches: workedWeek,
   }));
   assert.equal(woman.sundayAbsentDeduction, 200);
+  assert.equal(woman.absenceDeduction, 0);
 
   const weekOff = calculateSriSabari(base({
     weekOffDay: 0,
@@ -267,6 +271,27 @@ test('an absent Sunday deducts 300 for a man and 200 for a woman', () => {
   assert.equal(short.sundayBonus, 0);
   assert.equal(short.sundayAbsentDeduction, 0);
   assert.equal(short.shortDeduction, 100);
+});
+
+test('a fully empty week is 600 for a man and 400 for a woman, with no extra Sunday fine', () => {
+  const man = calculateSriSabari(base({
+    rangeStart: '2026-11-22',
+    rangeEnd: '2026-11-28',
+    punches: [],
+  }));
+  assert.equal(man.absenceDeduction, 600);
+  assert.equal(man.sundayAbsentDeduction, 0);
+  assert.equal(man.ruleDeductions, 600);
+
+  const woman = calculateSriSabari(base({
+    gender: 'female',
+    rangeStart: '2026-11-22',
+    rangeEnd: '2026-11-28',
+    punches: [],
+  }));
+  assert.equal(woman.absenceDeduction, 400);
+  assert.equal(woman.sundayAbsentDeduction, 0);
+  assert.equal(woman.ruleDeductions, 400);
 });
 
 test('full week pays once in the Saturday month, and a late October day cancels it', () => {
@@ -308,6 +333,7 @@ test('empty Sunday–Saturday week is 600 in the Saturday month, Monday–Saturd
 
   const septemberEmpty = calculateSriSabari(base({ punches: [] }));
   assert.equal(septemberEmpty.absenceDeduction, 2400);
+  assert.equal(septemberEmpty.sundayAbsentDeduction, 0);
 
   const sundayWorked = calculateSriSabari(base({
     rangeStart: '2026-09-27',

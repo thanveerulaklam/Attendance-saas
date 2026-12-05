@@ -19,8 +19,21 @@ const DEFAULT_CONFIG = {
   sundayBonus: { male: 300, female: 200 },
   sundayAbsence: { male: 300, female: 200 },
   fullWeekBonus: { male: 300, female: 200 },
-  absence: { sevenDays: 600, monToSat: 300 },
+  absence: { sevenDays: { male: 600, female: 400 }, monToSat: 300 },
 };
+
+function absencePair(value, fallback) {
+  if (value != null && typeof value === 'object') {
+    return {
+      male: Number(value.male ?? fallback.male),
+      female: Number(value.female ?? fallback.female),
+    };
+  }
+  return {
+    male: Number(value ?? fallback.male),
+    female: Number(fallback.female),
+  };
+}
 
 function roundMoney(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -88,7 +101,7 @@ function mergeConfig(raw) {
       female: Number(src.fullWeekBonus?.female ?? DEFAULT_CONFIG.fullWeekBonus.female),
     },
     absence: {
-      sevenDays: Number(src.absence?.sevenDays ?? DEFAULT_CONFIG.absence.sevenDays),
+      sevenDays: absencePair(src.absence?.sevenDays, DEFAULT_CONFIG.absence.sevenDays),
       monToSat: Number(src.absence?.monToSat ?? DEFAULT_CONFIG.absence.monToSat),
     },
   };
@@ -196,7 +209,7 @@ function evaluateWeek(weekStart, factsByDate, config, gender, weekOffDay) {
   let absenceAmount = 0;
   let absenceKind = null;
   if (allSevenAbsent) {
-    absenceAmount = config.absence.sevenDays;
+    absenceAmount = config.absence.sevenDays[gender];
     absenceKind = 'seven';
   } else if (monToSatAbsent) {
     absenceAmount = config.absence.monToSat;
@@ -281,6 +294,12 @@ function calculateSriSabari(input) {
 
   const inDaily = (date) => date >= rangeStart && date <= rangeEnd && (asOf == null || date <= asOf);
 
+  const fullAbsentSundays = new Set();
+  for (let week = firstWeek; week <= lastWeek; week = addDays(week, 7)) {
+    const evaluated = evaluateWeek(week, factsByDate, config, gender, weekOffDay);
+    if (evaluated.absenceKind === 'seven') fullAbsentSundays.add(week);
+  }
+
   let hourlyPay = 0;
   let otPay = 0;
   let sundayBonus = 0;
@@ -300,7 +319,9 @@ function calculateSriSabari(input) {
     const dayPay = roundMoney(day.inside * hourlyRate);
     const sundayOff = weekOffDay === 0;
     const sundayAbsentAmount =
-      day.sunday && day.absent && !sundayOff ? Number(config.sundayAbsence[gender] || 0) : 0;
+      day.sunday && day.absent && !sundayOff && !fullAbsentSundays.has(date)
+        ? Number(config.sundayAbsence[gender] || 0)
+        : 0;
     hourlyPay += dayPay;
     insideHours += day.inside;
     explanationDays.push({
@@ -440,7 +461,7 @@ function calculateSriSabari(input) {
       sundayBonus: config.sundayBonus[gender],
       sundayAbsence: config.sundayAbsence[gender],
       fullWeekBonus: config.fullWeekBonus[gender],
-      absenceSeven: config.absence.sevenDays,
+      absenceSeven: config.absence.sevenDays[gender],
       absenceMonToSat: config.absence.monToSat,
       days: explanationDays,
       weeks: explanationWeeks,

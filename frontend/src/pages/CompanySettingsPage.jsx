@@ -237,7 +237,7 @@ export default function CompanySettingsPage() {
                 sundayBonus: { male: 300, female: 200 },
                 sundayAbsence: { male: 300, female: 200 },
                 fullWeekBonus: { male: 300, female: 200 },
-                absence: { sevenDays: 600, monToSat: 300 },
+                absence: { sevenDays: { male: 600, female: 400 }, monToSat: 300 },
               }
             : null
         );
@@ -940,12 +940,40 @@ export default function CompanySettingsPage() {
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
-              No punch all 7 days
+              No punch all 7 days, gents
               <input
                 type="number"
                 min="0"
-                value={sabariConfig.absence?.sevenDays ?? 0}
-                onChange={(e) => setSabariConfig((c) => ({ ...c, absence: { ...c.absence, sevenDays: Number(e.target.value) } }))}
+                value={
+                  sabariConfig.absence?.sevenDays != null && typeof sabariConfig.absence.sevenDays === 'object'
+                    ? sabariConfig.absence.sevenDays.male ?? 600
+                    : sabariConfig.absence?.sevenDays ?? 600
+                }
+                onChange={(e) => setSabariConfig((c) => {
+                  const current = c.absence?.sevenDays;
+                  const female = current != null && typeof current === 'object' ? current.female ?? 400 : 400;
+                  return { ...c, absence: { ...c.absence, sevenDays: { male: Number(e.target.value), female } } };
+                })}
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              No punch all 7 days, ladies
+              <input
+                type="number"
+                min="0"
+                value={
+                  sabariConfig.absence?.sevenDays != null && typeof sabariConfig.absence.sevenDays === 'object'
+                    ? sabariConfig.absence.sevenDays.female ?? 400
+                    : 400
+                }
+                onChange={(e) => setSabariConfig((c) => {
+                  const current = c.absence?.sevenDays;
+                  const male = current != null && typeof current === 'object'
+                    ? current.male ?? 600
+                    : current ?? 600;
+                  return { ...c, absence: { ...c.absence, sevenDays: { male, female: Number(e.target.value) } } };
+                })}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
             </label>

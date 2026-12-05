@@ -91,9 +91,9 @@ export function sabariPayslipExplanation(explanation, money) {
     `Required hours are ${required}. A day with punches under that is a short day, and the short fine is ${money(explanation.shortDeduction)}. The hours worked are still paid.`,
     `Overtime is a flat ${money(explanation.otAmount)}, only when inside hours are above ${formatSabariHours(explanation.otAboveHours)}. Those extra hours are still included in the hourly pay.`,
     `Sunday bonus is ${money(explanation.sundayBonus)}, only when Sunday meets ${required} hours and is not late.`,
-    `A Sunday with no punches is fined ${money(explanation.sundayAbsence ?? explanation.sundayBonus)}. A Sunday that is the week-off is not fined. A Sunday with any punches is not this fine.`,
+    `A Sunday with no punches is fined ${money(explanation.sundayAbsence ?? explanation.sundayBonus)}, unless that whole Sunday–Saturday week has no punches. A Sunday that is the week-off is not fined. A Sunday with any punches is not this fine.`,
     `${weekOffSentence(explanation)} Full-week bonus is ${money(explanation.fullWeekBonus)}, only when every required day meets ${required} hours and is not late.`,
-    `If all 7 days have no punches, the absence fine is ${money(explanation.absenceSeven)}. If Sunday was worked and Monday to Saturday had no punches, the absence fine is ${money(explanation.absenceMonToSat)}. Only one of those two fines applies. A week-off does not remove the ${money(explanation.absenceSeven)} fine when all seven days have no punches.`,
+    `If all 7 days have no punches, the only absence fine is ${money(explanation.absenceSeven)}. The Sunday fine is not added again. If Sunday was worked and Monday to Saturday had no punches, the absence fine is ${money(explanation.absenceMonToSat)}. A week-off does not remove the ${money(explanation.absenceSeven)} fine when all seven days have no punches.`,
   ];
 
   const dayRows = explanation.days.map((day) => {
