@@ -237,7 +237,7 @@ export default function CompanySettingsPage() {
                 sundayBonus: { male: 300, female: 200 },
                 sundayAbsence: { male: 300, female: 200 },
                 fullWeekBonus: { male: 300, female: 200 },
-                absence: { sevenDays: { male: 600, female: 400 }, monToSat: 300 },
+                absence: { sevenDays: { male: 600, female: 400 }, monToSat: { male: 300, female: 200 } },
               }
             : null
         );
@@ -978,12 +978,40 @@ export default function CompanySettingsPage() {
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
-              Monday–Saturday with no punch
+              Monday–Saturday with no punch, gents
               <input
                 type="number"
                 min="0"
-                value={sabariConfig.absence?.monToSat ?? 0}
-                onChange={(e) => setSabariConfig((c) => ({ ...c, absence: { ...c.absence, monToSat: Number(e.target.value) } }))}
+                value={
+                  sabariConfig.absence?.monToSat != null && typeof sabariConfig.absence.monToSat === 'object'
+                    ? sabariConfig.absence.monToSat.male ?? 300
+                    : sabariConfig.absence?.monToSat ?? 300
+                }
+                onChange={(e) => setSabariConfig((c) => {
+                  const current = c.absence?.monToSat;
+                  const female = current != null && typeof current === 'object' ? current.female ?? 200 : 200;
+                  return { ...c, absence: { ...c.absence, monToSat: { male: Number(e.target.value), female } } };
+                })}
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Monday–Saturday with no punch, ladies
+              <input
+                type="number"
+                min="0"
+                value={
+                  sabariConfig.absence?.monToSat != null && typeof sabariConfig.absence.monToSat === 'object'
+                    ? sabariConfig.absence.monToSat.female ?? 200
+                    : 200
+                }
+                onChange={(e) => setSabariConfig((c) => {
+                  const current = c.absence?.monToSat;
+                  const male = current != null && typeof current === 'object'
+                    ? current.male ?? 300
+                    : current ?? 300;
+                  return { ...c, absence: { ...c.absence, monToSat: { male, female: Number(e.target.value) } } };
+                })}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
             </label>

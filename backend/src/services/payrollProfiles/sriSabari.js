@@ -19,7 +19,7 @@ const DEFAULT_CONFIG = {
   sundayBonus: { male: 300, female: 200 },
   sundayAbsence: { male: 300, female: 200 },
   fullWeekBonus: { male: 300, female: 200 },
-  absence: { sevenDays: { male: 600, female: 400 }, monToSat: 300 },
+  absence: { sevenDays: { male: 600, female: 400 }, monToSat: { male: 300, female: 200 } },
 };
 
 function absencePair(value, fallback) {
@@ -102,7 +102,7 @@ function mergeConfig(raw) {
     },
     absence: {
       sevenDays: absencePair(src.absence?.sevenDays, DEFAULT_CONFIG.absence.sevenDays),
-      monToSat: Number(src.absence?.monToSat ?? DEFAULT_CONFIG.absence.monToSat),
+      monToSat: absencePair(src.absence?.monToSat, DEFAULT_CONFIG.absence.monToSat),
     },
   };
 }
@@ -212,7 +212,7 @@ function evaluateWeek(weekStart, factsByDate, config, gender, weekOffDay) {
     absenceAmount = config.absence.sevenDays[gender];
     absenceKind = 'seven';
   } else if (monToSatAbsent) {
-    absenceAmount = config.absence.monToSat;
+    absenceAmount = config.absence.monToSat[gender];
     absenceKind = 'monToSat';
   }
 
@@ -462,7 +462,7 @@ function calculateSriSabari(input) {
       sundayAbsence: config.sundayAbsence[gender],
       fullWeekBonus: config.fullWeekBonus[gender],
       absenceSeven: config.absence.sevenDays[gender],
-      absenceMonToSat: config.absence.monToSat,
+      absenceMonToSat: config.absence.monToSat[gender],
       days: explanationDays,
       weeks: explanationWeeks,
     },

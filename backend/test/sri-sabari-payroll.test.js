@@ -342,6 +342,15 @@ test('empty Sunday–Saturday week is 600 in the Saturday month, Monday–Saturd
   }));
   assert.equal(sundayWorked.absenceDeduction, 300);
   assert.equal(sundayWorked.sundayBonus, 300);
+
+  const sundayWorkedLady = calculateSriSabari(base({
+    gender: 'female',
+    rangeStart: '2026-09-27',
+    rangeEnd: '2026-10-03',
+    punches: shift('2026-09-27', 10, 0, 21, 0),
+  }));
+  assert.equal(sundayWorkedLady.absenceDeduction, 200);
+  assert.equal(sundayWorkedLady.sundayBonus, 200);
 });
 
 test('a week-off alone is not an absence penalty, and missing gender is blocked', () => {
