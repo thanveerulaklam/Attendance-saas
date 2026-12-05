@@ -113,6 +113,30 @@ function normalizeGender(gender) {
   return null;
 }
 
+function isPartTimeShiftName(name) {
+  const normalized = String(name || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return normalized === 'parttime';
+}
+
+function partTimeConfig(config) {
+  return {
+    ...config,
+    lateDeduction: 0,
+    shortHoursDeduction: 0,
+    ot: {
+      male: { aboveHours: 24, amount: 0 },
+      female: { aboveHours: 24, amount: 0 },
+    },
+    sundayBonus: { male: 0, female: 0 },
+    sundayAbsence: { male: 0, female: 0 },
+    fullWeekBonus: { male: 0, female: 0 },
+    absence: {
+      sevenDays: { male: 0, female: 0 },
+      monToSat: { male: 0, female: 0 },
+    },
+  };
+}
+
 /**
  * Pair punches the same way the attendance page does.
  * On each date, the first punch is In and the next is Out, then In, then Out.
@@ -276,7 +300,8 @@ function calculateSriSabari(input) {
     err.statusCode = 400;
     throw err;
   }
-  const config = mergeConfig(input.config);
+  const hourlyOnly = input.hourlyOnly === true;
+  const config = hourlyOnly ? partTimeConfig(mergeConfig(input.config)) : mergeConfig(input.config);
   const { hours, insideMinutes, firstInMinutes, lastPunchMinutes, punchCounts, punchLines } = insideHoursByInDate(input.punches);
   const rangeStart = String(input.rangeStart).slice(0, 10);
   const rangeEnd = String(input.rangeEnd).slice(0, 10);
@@ -463,6 +488,7 @@ function calculateSriSabari(input) {
       fullWeekBonus: config.fullWeekBonus[gender],
       absenceSeven: config.absence.sevenDays[gender],
       absenceMonToSat: config.absence.monToSat[gender],
+      hourlyOnly,
       days: explanationDays,
       weeks: explanationWeeks,
     },
@@ -593,6 +619,7 @@ module.exports = {
   DEFAULT_CONFIG,
   mergeConfig,
   normalizeGender,
+  isPartTimeShiftName,
   calculateSriSabari,
   applyDeferAndCarry,
   isSriSabariProfile,

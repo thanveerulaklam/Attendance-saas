@@ -4,6 +4,7 @@ const {
   calculateSriSabari,
   applyDeferAndCarry,
   isSriSabariProfile,
+  isPartTimeShiftName,
   mergeSriSabariTotals,
   DEFAULT_CONFIG,
 } = require('../src/services/payrollProfiles/sriSabari');
@@ -254,6 +255,44 @@ test('Sunday pays the Sunday bonus and no overtime', () => {
   assert.equal(woman.sundayBonus, 200);
   assert.equal(woman.otPay, 0);
   assert.equal(woman.hourlyPay, 480);
+});
+
+test('PART TIME pays inside hours and skips fines, overtime, and bonuses', () => {
+  assert.equal(isPartTimeShiftName('PART TIME'), true);
+  assert.equal(isPartTimeShiftName('Part-time'), true);
+  assert.equal(isPartTimeShiftName('Shop'), false);
+
+  const empty = calculateSriSabari(base({
+    hourlyOnly: true,
+    rangeStart: '2026-11-22',
+    rangeEnd: '2026-11-28',
+    punches: [],
+  }));
+  assert.equal(empty.hourlyPay, 0);
+  assert.equal(empty.absenceDeduction, 0);
+  assert.equal(empty.sundayAbsentDeduction, 0);
+  assert.equal(empty.ruleDeductions, 0);
+
+  const monday = calculateSriSabari(base({
+    hourlyOnly: true,
+    rangeStart: '2026-09-28',
+    rangeEnd: '2026-09-28',
+    punches: shift('2026-09-28', 10, 30, 23, 30),
+  }));
+  assert.equal(monday.lateDeduction, 0);
+  assert.equal(monday.otPay, 0);
+  assert.equal(monday.hourlyPay, 650);
+
+  const sunday = calculateSriSabari(base({
+    hourlyOnly: true,
+    rangeStart: '2026-09-27',
+    rangeEnd: '2026-09-27',
+    punches: shift('2026-09-27', 10, 0, 21, 0),
+  }));
+  assert.equal(sunday.sundayBonus, 0);
+  assert.equal(sunday.otPay, 0);
+  assert.equal(sunday.hourlyPay, 550);
+  assert.equal(sunday.explanation.hourlyOnly, true);
 });
 
 test('an absent Sunday deducts 300 for a man and 200 for a woman', () => {

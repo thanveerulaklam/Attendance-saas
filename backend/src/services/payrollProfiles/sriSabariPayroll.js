@@ -15,6 +15,7 @@ const {
   calculateSriSabari,
   applyDeferAndCarry,
   isSriSabariProfile,
+  isPartTimeShiftName,
   addDays,
 } = require('./sriSabari');
 
@@ -32,6 +33,34 @@ async function loadCompanyProfile(client, companyId) {
     profile: row.payroll_profile,
     config: mergeConfig(row.payroll_profile_config || DEFAULT_CONFIG),
   };
+}
+
+async function loadShiftName(client, companyId, employeeId, asOfDate) {
+  const db = client || pool;
+  const asOf = String(asOfDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    const assigned = await db.query(
+      `SELECT s.shift_name
+       FROM employee_shift_assignments a
+       JOIN shifts s ON s.id = a.shift_id AND s.company_id = a.company_id
+       WHERE a.company_id = $1
+         AND a.employee_id = $2
+         AND a.effective_from <= $3::date
+         AND (a.effective_to IS NULL OR a.effective_to >= $3::date)
+       ORDER BY a.effective_from DESC
+       LIMIT 1`,
+      [companyId, employeeId, asOf]
+    );
+    if (assigned.rows[0]?.shift_name) return assigned.rows[0].shift_name;
+  }
+  const current = await db.query(
+    `SELECT s.shift_name
+     FROM employees e
+     JOIN shifts s ON s.id = e.shift_id AND s.company_id = e.company_id
+     WHERE e.company_id = $1 AND e.id = $2`,
+    [companyId, employeeId]
+  );
+  return current.rows[0]?.shift_name || '';
 }
 
 async function loadPunches(client, companyId, employeeId, rangeStart, rangeEnd) {
@@ -99,6 +128,7 @@ async function settleSriSabari(client, {
   if (!profile) return null;
   assertEmployeeReady(employee);
   const punches = await loadPunches(client, companyId, employee.id, rangeStart, rangeEnd);
+  const shiftName = await loadShiftName(client, companyId, employee.id, rangeEnd);
   const pendingCarry = await loadPendingCarry(client, companyId, employee.id);
   let calculated;
   try {
@@ -114,6 +144,7 @@ async function settleSriSabari(client, {
       hourlyRate: Number(employee.basic_salary),
       config: profile.config,
       punches,
+      hourlyOnly: isPartTimeShiftName(shiftName),
     });
   } catch (err) {
     throw new AppError(err.message || 'Sri Sabari payroll failed', err.statusCode || 400);

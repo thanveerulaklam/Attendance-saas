@@ -83,7 +83,14 @@ export function sabariPayslipExplanation(explanation, money) {
   if (!explanation || !Array.isArray(explanation.days)) return null;
   const required = formatSabariHours(explanation.requiredHours);
   const gender = explanation.gender === 'female' ? 'female' : 'male';
-  const rules = [
+  const rules = explanation.hourlyOnly
+    ? [
+        'PART TIME shift. Pay is inside hours times the hourly rate only.',
+        `Hourly rate ${money(explanation.hourlyRate)}.`,
+        'Inside hours are punch pairs on that date. The first punch is In, the next is Out, then In, then Out. The gap between an Out and the next In, such as lunch, is not paid. One punch on its own adds no hours.',
+        'There is no late fine, short-day fine, overtime, Sunday bonus, Sunday fine, full-week bonus, or absence fine.',
+      ]
+    : [
     `These are the ${gender} rules saved for this store.`,
     `Hourly rate ${money(explanation.hourlyRate)}. A day's pay is inside hours × this rate.`,
     'Inside hours are punch pairs on that date. The first punch is In, the next is Out, then In, then Out. The gap between an Out and the next In, such as lunch, is not paid. One punch on its own adds no hours.',
@@ -94,7 +101,7 @@ export function sabariPayslipExplanation(explanation, money) {
     `A Sunday with no punches is fined ${money(explanation.sundayAbsence ?? explanation.sundayBonus)}, unless that whole Sunday–Saturday week has no punches. A Sunday that is the week-off is not fined. A Sunday with any punches is not this fine.`,
     `${weekOffSentence(explanation)} Full-week bonus is ${money(explanation.fullWeekBonus)}, only when every required day meets ${required} hours and is not late.`,
     `If all 7 days have no punches, the only absence fine is ${money(explanation.absenceSeven)}. The Sunday fine is not added again. If Sunday was worked and Monday to Saturday had no punches, the absence fine is ${money(explanation.absenceMonToSat)}. A week-off does not remove the ${money(explanation.absenceSeven)} fine when all seven days have no punches.`,
-  ];
+    ];
 
   const dayRows = explanation.days.map((day) => {
     const applied = [];
@@ -118,7 +125,7 @@ export function sabariPayslipExplanation(explanation, money) {
           : `Sunday absent ${money(day.sundayAbsent)}`
       );
     }
-    if (applied.length === 0 && Number(day.insideHours) > 0) applied.push('Meets the day rule');
+    if (applied.length === 0 && Number(day.insideHours) > 0 && !explanation.hourlyOnly) applied.push('Meets the day rule');
     return [
       formatSabariDate(day.date),
       day.firstIn ? formatSabariClock(day.firstIn) : '—',
@@ -129,7 +136,9 @@ export function sabariPayslipExplanation(explanation, money) {
     ];
   });
 
-  const weekNotes = (explanation.weeks || []).map((week) => {
+  const weekNotes = explanation.hourlyOnly
+    ? []
+    : (explanation.weeks || []).map((week) => {
     const parts = [`Week ${formatSabariDate(week.weekStart)} to ${formatSabariDate(week.saturday)}.`];
     if (Number(week.weekBonus) > 0) {
       parts.push(`Full-week bonus ${money(week.weekBonus)}, because every required day met the hours and was not late.`);
