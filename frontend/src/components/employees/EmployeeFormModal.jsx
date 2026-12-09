@@ -318,19 +318,9 @@ export default function EmployeeFormModal({
   }, [open, monthlyOnlyPayroll]);
 
   useEffect(() => {
-    if (!open || !branches.length) return;
-    if (employee?.id) {
-      if (employee.branch_id != null) {
-        setBranchId(String(employee.branch_id));
-      } else {
-        setBranchId(String(branches[0].id));
-      }
-      return;
-    }
-    if (!branchId && branches[0]) {
-      setBranchId(String(branches[0].id));
-    }
-  }, [open, branches, employee, branchId]);
+    if (!open || !branches.length || employee?.id) return;
+    setBranchId((current) => current || String(branches[0].id));
+  }, [open, branches, employee?.id]);
 
   const validate = () => {
     const nextErrors = {};
@@ -1272,7 +1262,7 @@ export default function EmployeeFormModal({
                     <option value="">Select branch</option>
                   )}
                   {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
+                    <option key={b.id} value={String(b.id)}>
                       {b.name}
                     </option>
                   ))}
