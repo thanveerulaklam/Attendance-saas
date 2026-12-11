@@ -124,7 +124,9 @@ async function listBranchEmployeeEnrollments(companyId, branchId) {
 
 const MOBILEFACE_MODEL = 'mobilefacenet_sface_v1';
 const MOBILEFACE_DIMENSION = 128;
-const MOBILEFACE_MATCH_THRESHOLD = Number(process.env.KIOSK_MOBILEFACE_MATCH_THRESHOLD || 0.363);
+// Cosine cutoff for MobileFaceNet. 0.5 is stricter than the model default (0.363)
+// so a single enrolled face does not match other people.
+const MOBILEFACE_MATCH_THRESHOLD = Number(process.env.KIOSK_MOBILEFACE_MATCH_THRESHOLD || 0.5);
 
 function assertMobileFaceProfile(body) {
   if (!body || body.model !== MOBILEFACE_MODEL) {
