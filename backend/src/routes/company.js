@@ -30,7 +30,7 @@ const {
   putEmployeeBeatHandler,
   listFieldBeatDaysHandler,
 } = require('../controllers/fieldSiteController');
-const { downloadKioskApk } = require('../controllers/kioskApkController');
+const { downloadKioskApk, getKioskAppRelease } = require('../controllers/kioskApkController');
 const {
   authenticate,
   requireRole,
@@ -75,6 +75,12 @@ router.post('/subscription', adminOnly, updateSubscriptionHandler);
 router.patch('/mobile-settings', adminOnly, updateMobileSettings);
 
 // Office tablet APK (admin only; requires face attendance enabled)
+router.get(
+  '/kiosk-release',
+  adminOnly,
+  requireMobileAttendanceEnabledForAdmin,
+  getKioskAppRelease
+);
 router.get(
   '/kiosk-apk',
   adminOnly,

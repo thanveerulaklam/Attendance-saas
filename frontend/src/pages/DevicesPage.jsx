@@ -57,6 +57,7 @@ export default function DevicesPage() {
   const [kioskByBranch, setKioskByBranch] = useState({});
   const [kioskSettingsPins, setKioskSettingsPins] = useState({});
   const [apkDownloading, setApkDownloading] = useState(false);
+  const [kioskRelease, setKioskRelease] = useState(null);
   const [kioskError, setKioskError] = useState(null);
   const [kioskSuccess, setKioskSuccess] = useAutoDismiss(null);
 
@@ -95,6 +96,22 @@ export default function DevicesPage() {
     });
     return m;
   }, [branches]);
+
+  useEffect(() => {
+    if (!isAdmin || !mobileAttendanceEnabled) return undefined;
+    let cancelled = false;
+    authFetch('/api/company/kiosk-release', { headers: { 'Content-Type': 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled) setKioskRelease(json?.data || null);
+      })
+      .catch(() => {
+        if (!cancelled) setKioskRelease(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, mobileAttendanceEnabled]);
 
   useEffect(() => {
     authFetch('/api/company', { headers: { 'Content-Type': 'application/json' } })
@@ -824,6 +841,7 @@ export default function DevicesPage() {
               <p className="text-xs font-semibold text-slate-900">Install office tablet app</p>
               <p className="mt-1 text-[11px] text-slate-600">
                 On Android: open the downloaded file, allow install from Files or Chrome, then Install.
+                {kioskRelease?.version ? ` This file is version ${kioskRelease.version}.` : ''}
               </p>
               <button
                 type="button"
@@ -831,7 +849,11 @@ export default function DevicesPage() {
                 onClick={handleDownloadKioskApk}
                 className="mt-3 inline-flex items-center rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
               >
-                {apkDownloading ? 'Downloading…' : 'Download Android APK'}
+                {apkDownloading
+                  ? 'Downloading…'
+                  : kioskRelease?.version
+                    ? `Download Android APK ${kioskRelease.version}`
+                    : 'Download Android APK'}
               </button>
             </div>
           )}
