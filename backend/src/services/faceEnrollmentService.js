@@ -107,6 +107,7 @@ async function listBranchEmployeeEnrollments(companyId, branchId) {
               ELSE NULL
             END AS enrolled_at,
             f.recognition_model,
+            f.embeddings,
             f.photo_mime,
             CASE WHEN f.photo_data IS NOT NULL
               THEN encode(f.photo_data, 'base64')
@@ -119,14 +120,24 @@ async function listBranchEmployeeEnrollments(companyId, branchId) {
      ORDER BY e.name ASC`,
     [companyId, branchId]
   );
-  return result.rows;
+  return result.rows.map((row) => {
+    const { embeddings, ...rest } = row;
+    const registered =
+      row.recognition_model === MOBILEFACE_MODEL && mobileFaceSamplesAgree(embeddings);
+    if (registered) return rest;
+    return { ...rest, face_enrollment_id: null, enrolled_at: null };
+  });
 }
 
 const MOBILEFACE_MODEL = 'mobilefacenet_sface_v1';
 const MOBILEFACE_DIMENSION = 128;
-// Cosine cutoff for MobileFaceNet. 0.5 is stricter than the model default (0.363)
-// so a single enrolled face does not match other people.
-const MOBILEFACE_MATCH_THRESHOLD = Number(process.env.KIOSK_MOBILEFACE_MATCH_THRESHOLD || 0.5);
+// Live face is compared with the average of the saved samples.
+// 0.55 sits above the loose model default (0.363) without demanding a near-copy.
+const MOBILEFACE_MATCH_THRESHOLD = Number(process.env.KIOSK_MOBILEFACE_MATCH_THRESHOLD || 0.55);
+// Registration samples of the same person must agree. A weak sample accepts other people.
+const MOBILEFACE_ENROLL_MIN_SIMILARITY = 0.6;
+const ENROLL_MISMATCH_MESSAGE =
+  "Those photos don't match each other. Look straight at the camera and register again.";
 
 function assertMobileFaceProfile(body) {
   if (!body || body.model !== MOBILEFACE_MODEL) {
@@ -155,6 +166,9 @@ function assertMobileFaceProfile(body) {
     if (norm < 0.9 || norm > 1.1) {
       throw new AppError('A face sample was not normalized', 422, 'FACE_SAMPLES_INVALID');
     }
+  }
+  if (!mobileFaceSamplesAgree(embeddings)) {
+    throw new AppError(ENROLL_MISMATCH_MESSAGE, 422, 'FACE_SAMPLES_MISMATCH');
   }
   return {
     model: MOBILEFACE_MODEL,
@@ -215,13 +229,15 @@ async function listMobileFaceProfiles(companyId, branchId) {
        AND f.embeddings IS NOT NULL`,
     [companyId, branchId, MOBILEFACE_MODEL]
   );
-  return result.rows.map((row) => ({
-    employee_id: row.employee_id,
-    employee_name: row.employee_name,
-    employee_code: row.employee_code,
-    dimension: row.embedding_dimension,
-    embeddings: row.embeddings,
-  }));
+  return result.rows
+    .filter((row) => mobileFaceSamplesAgree(row.embeddings))
+    .map((row) => ({
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      employee_code: row.employee_code,
+      dimension: row.embedding_dimension,
+      embeddings: row.embeddings,
+    }));
 }
 
 async function getMobileFaceProfile(companyId, employeeId) {
@@ -235,7 +251,7 @@ async function getMobileFaceProfile(companyId, employeeId) {
     [companyId, employeeId, MOBILEFACE_MODEL]
   );
   const row = result.rows[0];
-  if (!row) return null;
+  if (!row || !mobileFaceSamplesAgree(row.embeddings)) return null;
   return {
     employee_id: row.employee_id,
     model: row.recognition_model,
@@ -269,6 +285,16 @@ function bestCosineAgainstTemplates(embedding, templates) {
   return best;
 }
 
+function mobileFaceSamplesAgree(embeddings, minSimilarity = MOBILEFACE_ENROLL_MIN_SIMILARITY) {
+  if (!Array.isArray(embeddings) || embeddings.length < 2) return false;
+  for (let i = 0; i < embeddings.length; i += 1) {
+    for (let j = i + 1; j < embeddings.length; j += 1) {
+      if (cosineSimilarity(embeddings[i], embeddings[j]) < minSimilarity) return false;
+    }
+  }
+  return true;
+}
+
 function embeddingMatchesStoredTemplates(embedding, templates, threshold = MOBILEFACE_MATCH_THRESHOLD) {
   return bestCosineAgainstTemplates(embedding, templates) >= threshold;
 }
@@ -277,6 +303,8 @@ module.exports = {
   MOBILEFACE_MODEL,
   MOBILEFACE_DIMENSION,
   MOBILEFACE_MATCH_THRESHOLD,
+  MOBILEFACE_ENROLL_MIN_SIMILARITY,
+  mobileFaceSamplesAgree,
   assertMobileFaceProfile,
   getEnrollment,
   enrollEmployeeFace,

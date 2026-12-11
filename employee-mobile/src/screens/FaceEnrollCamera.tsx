@@ -12,6 +12,21 @@ const STEPS = [
   { id: 'right', title: 'Turn slightly to your right' },
   { id: 'again', title: 'Look straight once more' },
 ];
+const MIN_SAMPLE_SIMILARITY = 0.6;
+
+function samplesAgree(samples: number[][]) {
+  for (let i = 0; i < samples.length; i += 1) {
+    for (let j = i + 1; j < samples.length; j += 1) {
+      const left = samples[i];
+      const right = samples[j];
+      if (left.length !== right.length) return false;
+      let dot = 0;
+      for (let k = 0; k < left.length; k += 1) dot += left[k] * right[k];
+      if (dot < MIN_SAMPLE_SIMILARITY) return false;
+    }
+  }
+  return samples.length >= 3;
+}
 
 type Props = {
   employeeId: number;
@@ -49,6 +64,12 @@ export default function FaceEnrollCamera({
     if (next.length < STEPS.length) {
       setStepIndex(next.length);
       setMessage(STEPS[next.length].title);
+      return;
+    }
+    if (!samplesAgree(next)) {
+      setSamples([]);
+      setStepIndex(0);
+      setMessage("Those photos don't match each other. Look straight at the camera and register again.");
       return;
     }
     setSaving(true);

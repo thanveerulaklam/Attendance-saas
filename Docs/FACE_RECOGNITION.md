@@ -66,7 +66,7 @@ Pixels are written as RGB floats from 0 to 255. The embedding is L2-normalized i
 
 ## Threshold
 
-`FACE_MATCH_THRESHOLD` is **0.5**. OpenCV’s published cosine cutoff for this model is 0.363 (`FR_COSINE`). That value accepted other people when only one face was enrolled, so PunchPay uses 0.5. The server sends it as `match_threshold` on `GET /api/kiosk/face-profiles`. Override it with `KIOSK_MOBILEFACE_MATCH_THRESHOLD`.
+A live face is scored against the **average** of that person's saved samples. The cutoff is **0.55**. OpenCV’s published cosine cutoff for one template is 0.363 (`FR_COSINE`). Matching the closest sample at that cutoff accepted other people when only one face was enrolled. Registration is saved only when every pair of samples scores at least **0.6**. The server sends the cutoff as `match_threshold` on `GET /api/kiosk/face-profiles`. Override it with `KIOSK_MOBILEFACE_MATCH_THRESHOLD`.
 
 The tablet applies the server value the next time it refreshes face profiles (about once a minute). A development build shows detect, crop, inference, match, and total milliseconds after a match.
 
@@ -95,4 +95,4 @@ There is no on-device timing in this document because it was not measured on a P
 - There is no liveness check. The native module is the place to add one later. Do not run a second model on every frame until that is a separate decision.
 - Embeddings are cached in the app documents directory so recognition works offline. They are not written to logs. SecureStore cannot hold a full branch gallery.
 - An offline punch uses the server clock at sync time.
-- The match cutoff is 0.5. The model author’s cutoff is 0.363, which was too loose for a single enrolled face.
+- The match cutoff is 0.55 against the average of the saved samples. Samples that score under 0.6 against each other are not saved.

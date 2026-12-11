@@ -30,6 +30,20 @@ describe('mobilefacenet profile validation', () => {
     );
   });
 
+  it('rejects samples of the same person that do not agree', () => {
+    const other = unitVector();
+    other[0] = 0;
+    other[1] = 1;
+    assert.throws(
+      () => assertMobileFaceProfile({
+        model: 'mobilefacenet_sface_v1',
+        dimension: 128,
+        embeddings: [unitVector(), unitVector(), other],
+      }),
+      (err) => err.code === 'FACE_SAMPLES_MISMATCH'
+    );
+  });
+
   it('rejects a vector that is not unit length', () => {
     const bad = unitVector();
     bad[0] = 4;
