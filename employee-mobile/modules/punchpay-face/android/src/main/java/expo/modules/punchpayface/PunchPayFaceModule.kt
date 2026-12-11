@@ -8,15 +8,15 @@ class PunchPayFaceModule : Module() {
     Name("PunchPayFace")
 
     OnDestroy {
-      FaceEngine.close()
+      closeEngine()
     }
 
     AsyncFunction("setGallery") { json: String ->
-      FaceEngine.setGalleryJson(json)
+      invokeEngine("setGalleryJson", json)
     }
 
     AsyncFunction("getPerformanceStats") {
-      FaceEngine.performanceStats()
+      invokeEngine("performanceStats") ?: emptyMap<String, Any>()
     }
 
     View(FaceCameraView::class) {
@@ -37,6 +37,31 @@ class PunchPayFaceModule : Module() {
       Prop("enrollStep") { view: FaceCameraView, step: String ->
         view.enrollStep = step
       }
+    }
+  }
+
+  private fun engineClass(): Class<*> = Class.forName("expo.modules.punchpayface.FaceEngine")
+
+  private fun engineInstance(): Any = engineClass().getField("INSTANCE").get(null)!!
+
+  private fun invokeEngine(method: String, arg: String? = null): Any? {
+    return try {
+      val engine = engineClass()
+      val instance = engineInstance()
+      if (arg == null) {
+        engine.getMethod(method).invoke(instance)
+      } else {
+        engine.getMethod(method, String::class.java).invoke(instance, arg)
+      }
+    } catch (err: Throwable) {
+      throw err.cause ?: err
+    }
+  }
+
+  private fun closeEngine() {
+    try {
+      engineClass().getMethod("close").invoke(engineInstance())
+    } catch (_: Throwable) {
     }
   }
 }
