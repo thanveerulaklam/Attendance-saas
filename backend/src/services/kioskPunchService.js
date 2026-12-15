@@ -11,7 +11,13 @@ const {
   getEmployeeTodaySummary,
 } = require('./mobilePunchService');
 const { computeFaceDescriptor, matchDescriptor } = require('./faceRecognitionService');
-const { listBranchFaceCandidates, getEnrollment } = require('./faceEnrollmentService');
+const {
+  listBranchFaceCandidates,
+  getEnrollment,
+  hasYunetFaceProfile,
+  readYunetPunchEvidence,
+  YUNET_SFACE_MODEL,
+} = require('./faceEnrollmentService');
 const { touchKioskSeen, normalizeDuplicatePunchSeconds, normalizeMinRecognizeSeconds } = require('./kioskDeviceService');
 
 const KIOSK_PUNCH_MAX_FUTURE_MS = 2 * 60 * 1000;
@@ -100,6 +106,7 @@ async function recordKioskAttendance({
   clientIp,
   matchDistance = null,
   punchTime: requestedPunchTime = null,
+  clientEventId = null,
 }) {
   const companyId = kiosk.company_id;
   const branchId = kiosk.branch_id;
@@ -108,6 +115,19 @@ async function recordKioskAttendance({
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    if (clientEventId) {
+      const eventInsert = await client.query(
+        `INSERT INTO kiosk_punch_events (company_id, kiosk_id, client_event_id, employee_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (company_id, client_event_id) DO NOTHING
+         RETURNING id`,
+        [companyId, kiosk.id, clientEventId, employeeId]
+      );
+      if (eventInsert.rowCount === 0) {
+        throw mobileReject('PUNCH_REPLAY', 'This attendance request was already submitted.', 409);
+      }
+    }
 
     const cooldownSeconds = normalizeDuplicatePunchSeconds(
       kiosk.duplicate_punch_seconds,
@@ -226,13 +246,43 @@ async function processKioskFacePunch(kiosk, imageBuffer, clientIp) {
  * Tablet already matched the face. Store the punch only — same cost as a biometric push.
  * The employee must already have a face enrolled at this kiosk branch.
  */
-async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp, rawPunchTime) {
+async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp, rawPunchTime, evidence = {}) {
   const companyId = kiosk.company_id;
   const branchId = kiosk.branch_id;
+  const pipeline = kiosk.face_pipeline || 'mlkit_sface_v1';
   const company = await loadCompanyForMobile(companyId);
   const branch = await loadBranchForMobile(companyId, branchId);
   const employee = await loadEmployeeForMobile(companyId, employeeId);
   assertKioskPunchAllowed({ company, branch, employee, kioskBranchId: branchId });
+  if (pipeline === YUNET_SFACE_MODEL) {
+    const checked = readYunetPunchEvidence(evidence);
+    if (!checked.ok) {
+      throw mobileReject(checked.code, checked.message, 422);
+    }
+    const enrolled = await hasYunetFaceProfile(companyId, employeeId);
+    if (!enrolled) {
+      throw mobileReject(
+        'FACE_NOT_ENROLLED',
+        'Employee is not registered for YuNet face attendance.',
+        422
+      );
+    }
+    return recordKioskAttendance({
+      kiosk,
+      employee,
+      clientIp,
+      punchTime: rawPunchTime,
+      clientEventId: checked.eventId,
+      matchDistance: checked.best,
+    });
+  }
+  if (evidence && evidence.recognition_model === YUNET_SFACE_MODEL) {
+    throw mobileReject(
+      'FACE_PIPELINE_MISMATCH',
+      'YuNet attendance is not enabled for this kiosk.',
+      422
+    );
+  }
   const enrollment = await getEnrollment(companyId, employeeId);
   if (!enrollment) {
     throw mobileReject(

@@ -10,6 +10,7 @@ const {
   getKioskByBranch,
   ensureKioskForBranch,
   setKioskSettingsPin,
+  setKioskFacePipeline,
   revokeKioskToken,
   sanitizeKioskForAdmin,
   kioskSettingsPinConfigured,
@@ -185,6 +186,26 @@ async function createBranchKioskToken(req, res, next) {
   }
 }
 
+async function updateBranchKioskFacePipeline(req, res, next) {
+  try {
+    const companyId = req.companyId;
+    const branchId = Number(req.params.id);
+    if (!branchId) throw new AppError('Invalid branch id', 400);
+    assertHrBranchAccess(branchId, req.allowedBranchIds);
+    await loadBranchForMobile(companyId, branchId);
+    const kiosk = await setKioskFacePipeline(companyId, branchId, req.body?.face_pipeline);
+    return res.json({
+      success: true,
+      data: { kiosk },
+      message: kiosk.face_pipeline === 'yunet_sface_v2'
+        ? 'YuNet face attendance enabled for this kiosk. Employees must register again. Previous registrations were kept.'
+        : 'This kiosk is back on the previous face attendance pipeline.',
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function updateBranchKioskSettingsPin(req, res, next) {
   try {
     const companyId = req.companyId;
@@ -256,6 +277,7 @@ module.exports = {
   getMobilePunchAttempts,
   getBranchKiosk,
   createBranchKioskToken,
+  updateBranchKioskFacePipeline,
   updateBranchKioskSettingsPin,
   revokeBranchKioskToken,
 };

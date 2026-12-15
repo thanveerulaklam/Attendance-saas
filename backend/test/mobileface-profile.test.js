@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { assertMobileFaceProfile, MOBILEFACE_DIMENSION } = require('../src/services/faceEnrollmentService');
+const { assertMobileFaceProfile, readYunetPunchEvidence, MOBILEFACE_DIMENSION } = require('../src/services/faceEnrollmentService');
 
 function unitVector() {
   const values = new Array(MOBILEFACE_DIMENSION).fill(0);
@@ -55,5 +55,46 @@ describe('mobilefacenet profile validation', () => {
       }),
       (err) => err.code === 'FACE_SAMPLES_INVALID'
     );
+  });
+});
+
+describe('yunet punch evidence', () => {
+  it('rejects a punch that is not an accepted YuNet match', () => {
+    const result = readYunetPunchEvidence({ recognition_model: 'mobilefacenet_sface_v1', outcome: 'MATCH' });
+    assert.equal(result.ok, false);
+  });
+
+  it('rejects a score below the configured floor', () => {
+    const result = readYunetPunchEvidence({
+      recognition_model: 'yunet_sface_v2',
+      outcome: 'MATCH',
+      best_score: 0.4,
+      client_event_id: 'yunet-event-1',
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'FACE_NOT_RECOGNIZED');
+  });
+
+  it('accepts a match above the floor when there is no second employee', () => {
+    const result = readYunetPunchEvidence({
+      recognition_model: 'yunet_sface_v2',
+      outcome: 'MATCH',
+      best_score: 0.82,
+      client_event_id: 'yunet-event-1',
+    });
+    assert.equal(result.ok, true);
+  });
+
+  it('rejects a margin that does not match the two scores', () => {
+    const result = readYunetPunchEvidence({
+      recognition_model: 'yunet_sface_v2',
+      outcome: 'MATCH',
+      best_score: 0.82,
+      second_score: 0.2,
+      margin: 0.9,
+      client_event_id: 'yunet-event-1',
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'FACE_EVIDENCE_INVALID');
   });
 });

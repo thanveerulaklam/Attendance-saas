@@ -17,6 +17,7 @@ const {
   getBranchKiosk,
   createBranchKioskToken,
   updateBranchKioskSettingsPin,
+  updateBranchKioskFacePipeline,
   revokeBranchKioskToken,
 } = require('../controllers/mobileAttendanceController');
 const {
@@ -121,6 +122,7 @@ router.get('/field-beat-days', withCompanyAuth, listFieldBeatDaysHandler);
 router.get('/branches/:id/kiosk', adminOnly, getBranchKiosk);
 router.post('/branches/:id/kiosk', adminOnly, createBranchKioskToken);
 router.patch('/branches/:id/kiosk/pin', adminOnly, updateBranchKioskSettingsPin);
+router.patch('/branches/:id/kiosk/face-pipeline', adminOnly, updateBranchKioskFacePipeline);
 router.delete('/branches/:id/kiosk', adminOnly, revokeBranchKioskToken);
 
 module.exports = router;

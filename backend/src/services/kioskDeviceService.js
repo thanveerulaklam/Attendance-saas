@@ -77,6 +77,7 @@ function preferencesFromKiosk(kiosk) {
     max_duplicate_punch_seconds: MAX_DUPLICATE_PUNCH_SECONDS,
     default_duplicate_punch_seconds: DEFAULT_DUPLICATE_PUNCH_SECONDS,
     min_recognize_seconds: normalizeMinRecognizeSeconds(kiosk?.min_recognize_seconds),
+    face_pipeline: kiosk?.face_pipeline || 'mlkit_sface_v1',
     min_min_recognize_seconds: MIN_MIN_RECOGNIZE_SECONDS,
     max_min_recognize_seconds: MAX_MIN_RECOGNIZE_SECONDS,
     default_min_recognize_seconds: DEFAULT_MIN_RECOGNIZE_SECONDS,
@@ -143,7 +144,7 @@ async function getKioskByBranch(companyId, branchId) {
   const result = await pool.query(
     `SELECT id, company_id, branch_id, label, kiosk_code, settings_pin,
             settings_pin_hash, duplicate_punch_seconds, min_recognize_seconds,
-            is_active, last_seen_at, created_at, updated_at
+            face_pipeline, is_active, last_seen_at, created_at, updated_at
      FROM branch_kiosk_devices
      WHERE company_id = $1 AND branch_id = $2`,
     [companyId, branchId]
@@ -364,7 +365,7 @@ async function resolveKioskFromToken(token) {
     const result = await pool.query(
       `SELECT k.id, k.company_id, k.branch_id, k.label, k.is_active,
               k.settings_pin_hash, k.kiosk_code, k.duplicate_punch_seconds,
-              k.min_recognize_seconds,
+              k.min_recognize_seconds, k.face_pipeline,
               b.name AS branch_name, b.mobile_attendance_enabled,
               c.name AS company_name, c.mobile_attendance_enabled AS company_mobile_enabled
        FROM branch_kiosk_devices k
@@ -384,7 +385,7 @@ async function resolveKioskFromToken(token) {
     const result = await pool.query(
       `SELECT k.id, k.company_id, k.branch_id, k.label, k.is_active,
               k.settings_pin_hash, k.kiosk_code, k.duplicate_punch_seconds,
-              k.min_recognize_seconds,
+              k.min_recognize_seconds, k.face_pipeline,
               b.name AS branch_name, b.mobile_attendance_enabled,
               c.name AS company_name, c.mobile_attendance_enabled AS company_mobile_enabled
        FROM branch_kiosk_devices k
@@ -409,6 +410,22 @@ async function touchKioskSeen(kioskId) {
   );
 }
 
+async function setKioskFacePipeline(companyId, branchId, pipeline) {
+  const allowed = pipeline === 'yunet_sface_v2' || pipeline === 'mlkit_sface_v1' ? pipeline : null;
+  if (!allowed) throw new AppError('Unknown face pipeline', 400);
+  const result = await pool.query(
+    `UPDATE branch_kiosk_devices
+     SET face_pipeline = $3, updated_at = NOW()
+     WHERE company_id = $1 AND branch_id = $2 AND is_active = TRUE
+     RETURNING id, company_id, branch_id, label, kiosk_code, face_pipeline`,
+    [companyId, branchId, allowed]
+  );
+  if (result.rowCount === 0) {
+    throw new AppError('No active kiosk configured for this branch', 404);
+  }
+  return result.rows[0];
+}
+
 module.exports = {
   hashToken,
   normalizeKioskCode,
@@ -428,6 +445,7 @@ module.exports = {
   preferencesFromKiosk,
   generateKioskCode,
   getKioskByBranch,
+  setKioskFacePipeline,
   ensureKioskForBranch,
   setKioskSettingsPin,
   updateKioskPreferences,
