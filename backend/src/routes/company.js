@@ -31,7 +31,12 @@ const {
   putEmployeeBeatHandler,
   listFieldBeatDaysHandler,
 } = require('../controllers/fieldSiteController');
-const { downloadKioskApk, getKioskAppRelease } = require('../controllers/kioskApkController');
+const {
+  downloadKioskApk,
+  createKioskApkLink,
+  downloadKioskApkByTicket,
+  getKioskAppRelease,
+} = require('../controllers/kioskApkController');
 const {
   authenticate,
   requireRole,
@@ -82,6 +87,13 @@ router.get(
   requireMobileAttendanceEnabledForAdmin,
   getKioskAppRelease
 );
+router.post(
+  '/kiosk-apk/link',
+  adminOnly,
+  requireMobileAttendanceEnabledForAdmin,
+  createKioskApkLink
+);
+router.get('/kiosk-apk/file', downloadKioskApkByTicket);
 router.get(
   '/kiosk-apk',
   adminOnly,

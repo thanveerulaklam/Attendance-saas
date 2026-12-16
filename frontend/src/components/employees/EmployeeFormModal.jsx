@@ -4,6 +4,7 @@ import { authFetch } from '../../utils/api';
 import { GENDER_OPTIONS } from '../../utils/employeeGender';
 import { currencySymbol } from '../../utils/formatMoney';
 import { isIndiaCompany, regionFeaturesForCountry } from '../../utils/regionFeatures';
+import { SHOW_FIELD_FEATURES } from '../../config/fieldFeatures';
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'Active' },
@@ -1345,7 +1346,7 @@ export default function EmployeeFormModal({
             </div>
           )}
 
-          {fieldAttendanceEnabled && (
+          {SHOW_FIELD_FEATURES && fieldAttendanceEnabled && (
             <div className="rounded-lg border border-sky-100 bg-sky-50/40 px-3 py-3 space-y-2">
               <p className="text-xs font-semibold text-sky-900">PunchPay Field sites</p>
               <p className="text-[11px] text-slate-600">

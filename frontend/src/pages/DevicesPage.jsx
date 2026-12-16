@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { authFetch } from '../utils/api';
 import { patchFieldSettings } from '../utils/companyFieldFlags';
 import { useAuth } from '../context/AuthContext';
+import { SHOW_FIELD_FEATURES } from '../config/fieldFeatures';
 
 function maskKey(apiKey) {
   if (!apiKey || typeof apiKey !== 'string') return '';
@@ -158,24 +159,21 @@ export default function DevicesPage() {
     try {
       setApkDownloading(true);
       setMobileToast(null);
-      const res = await authFetch('/api/company/kiosk-apk');
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.message || 'Unable to download APK');
+      const res = await authFetch('/api/company/kiosk-apk/link', { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.data?.url) {
+        throw new Error(json.message || 'Unable to download APK');
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = 'PunchPay-Kiosk.apk';
+      a.href = json.data.url;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
       setMobileToast({
         type: 'success',
         message:
-          'APK downloaded. On Android: open the file → Allow install from this source → Install.',
+          'Download started. On Android: open the file → Allow install from this source → Install.',
       });
     } catch (err) {
       setMobileToast({
@@ -729,6 +727,7 @@ export default function DevicesPage() {
               {mobileToast.message}
             </div>
           )}
+          {SHOW_FIELD_FEATURES && (
           <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-800">
             <input
               type="checkbox"
@@ -820,6 +819,7 @@ export default function DevicesPage() {
             ) : null}
             {fieldAttendanceEnabled ? ' · then assign sites on each employee.' : ''}
           </p>
+          )}
           )}
           <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-800">
             <input

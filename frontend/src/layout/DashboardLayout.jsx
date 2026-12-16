@@ -5,6 +5,7 @@ import { getSubscriptionStatus } from '../utils/subscription';
 import { authFetch } from '../utils/api';
 import { COMPANY_FIELD_FLAGS_EVENT } from '../utils/companyFieldFlags';
 import WhatsAppHelpButton from '../components/WhatsAppHelpButton';
+import { SHOW_FIELD_FEATURES } from '../config/fieldFeatures';
 
 // Keep /dashboard route available, but hide it from the sidebar for now.
 const baseNavItems = [
@@ -32,8 +33,12 @@ export default function DashboardLayout() {
   const navItems = useMemo(
     () =>
       baseNavItems.filter((item) => {
-        if (item.to === '/field-sites') return Boolean(company?.field_attendance_enabled);
-        if (item.to === '/field-visits') return Boolean(company?.field_visits_enabled);
+        if (item.to === '/field-sites') {
+          return SHOW_FIELD_FEATURES && Boolean(company?.field_attendance_enabled);
+        }
+        if (item.to === '/field-visits') {
+          return SHOW_FIELD_FEATURES && Boolean(company?.field_visits_enabled);
+        }
         return true;
       }),
     [company?.field_attendance_enabled, company?.field_visits_enabled]

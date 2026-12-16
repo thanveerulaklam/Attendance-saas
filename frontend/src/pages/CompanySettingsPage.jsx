@@ -17,6 +17,7 @@ import {
 } from '../constants/pricingPlans';
 import { countryProfile } from '../constants/countryProfiles';
 import { formatMoneyWithSymbol } from '../utils/formatMoney';
+import { SHOW_FIELD_FEATURES } from '../config/fieldFeatures';
 
 function toDateInputValue(d) {
   if (!d) return '';
@@ -1237,7 +1238,7 @@ export default function CompanySettingsPage() {
         </section>
       )}
 
-      {isAdmin && (
+      {isAdmin && SHOW_FIELD_FEATURES && (
         <section className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-soft">
           <h2 className="text-sm font-semibold text-slate-900">PunchPay Field</h2>
           <p className="mt-0.5 text-[11px] text-slate-500">

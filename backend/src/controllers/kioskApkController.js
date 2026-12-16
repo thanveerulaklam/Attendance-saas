@@ -1,6 +1,10 @@
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { AppError } = require('../utils/AppError');
+
+const apkTickets = new Map();
+const APK_TICKET_MS = 2 * 60 * 1000;
 
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -35,15 +39,59 @@ const downloadKioskApk = asyncHandler(async (req, res) => {
     );
   }
 
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Length', String(stat.size));
-  res.setHeader(
-    'Content-Disposition',
-    'attachment; filename="PunchPay-Kiosk.apk"'
-  );
-  res.setHeader('Cache-Control', 'no-store');
+  sendApk(res, apkPath, stat.size);
+});
 
+function sendApk(res, apkPath, size) {
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Length', String(size));
+  res.setHeader('Content-Disposition', 'attachment; filename="PunchPay-Kiosk.apk"');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Accel-Buffering', 'no');
   return res.sendFile(apkPath);
+}
+
+function pruneApkTickets() {
+  const now = Date.now();
+  for (const [ticket, row] of apkTickets) {
+    if (row.expires <= now) apkTickets.delete(ticket);
+  }
+}
+
+const createKioskApkLink = asyncHandler(async (req, res) => {
+  const release = readKioskRelease();
+  if (!release) {
+    throw new AppError(
+      'Kiosk APK is not available yet. Contact support to publish the tablet app.',
+      503,
+      'KIOSK_APK_MISSING'
+    );
+  }
+  pruneApkTickets();
+  const ticket = crypto.randomBytes(24).toString('hex');
+  apkTickets.set(ticket, { expires: Date.now() + APK_TICKET_MS });
+  return res.json({
+    success: true,
+    data: { url: `/api/company/kiosk-apk/file?ticket=${ticket}` },
+  });
+});
+
+const downloadKioskApkByTicket = asyncHandler(async (req, res) => {
+  pruneApkTickets();
+  const ticket = String(req.query.ticket || '');
+  const row = apkTickets.get(ticket);
+  if (!row) {
+    throw new AppError('Download link expired. Press download again.', 401, 'KIOSK_APK_LINK_EXPIRED');
+  }
+  const release = readKioskRelease();
+  if (!release) {
+    throw new AppError(
+      'Kiosk APK is not available yet. Contact support to publish the tablet app.',
+      503,
+      'KIOSK_APK_MISSING'
+    );
+  }
+  return sendApk(res, release.apkPath, release.size);
 });
 
 function readKioskRelease() {
@@ -104,15 +152,13 @@ const downloadKioskAppRelease = asyncHandler(async (_req, res) => {
     );
   }
 
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Length', String(release.size));
-  res.setHeader('Content-Disposition', 'attachment; filename="PunchPay-Kiosk.apk"');
-  res.setHeader('Cache-Control', 'no-store');
-  return res.sendFile(release.apkPath);
+  return sendApk(res, release.apkPath, release.size);
 });
 
 module.exports = {
   downloadKioskApk,
+  createKioskApkLink,
+  downloadKioskApkByTicket,
   resolveKioskApkPath,
   getKioskAppRelease,
   downloadKioskAppRelease,
