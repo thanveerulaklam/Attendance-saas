@@ -77,7 +77,7 @@ function preferencesFromKiosk(kiosk) {
     max_duplicate_punch_seconds: MAX_DUPLICATE_PUNCH_SECONDS,
     default_duplicate_punch_seconds: DEFAULT_DUPLICATE_PUNCH_SECONDS,
     min_recognize_seconds: normalizeMinRecognizeSeconds(kiosk?.min_recognize_seconds),
-    face_pipeline: kiosk?.face_pipeline || 'mlkit_sface_v1',
+    face_pipeline: kiosk?.face_pipeline || 'yunet_sface_v2',
     min_min_recognize_seconds: MIN_MIN_RECOGNIZE_SECONDS,
     max_min_recognize_seconds: MAX_MIN_RECOGNIZE_SECONDS,
     default_min_recognize_seconds: DEFAULT_MIN_RECOGNIZE_SECONDS,

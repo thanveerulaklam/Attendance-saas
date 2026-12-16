@@ -159,6 +159,13 @@ const APPLIED_CHECKS = {
       AND table_name = 'branch_kiosk_devices'
       AND column_name = 'duplicate_punch_seconds'
   )`,
+  '107_yunet_default_pipeline.sql': `EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'branch_kiosk_devices'
+      AND column_name = 'face_pipeline'
+      AND column_default LIKE '%yunet_sface_v2%'
+  )`,
   '106_yunet_sface_profiles.sql': `EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public'

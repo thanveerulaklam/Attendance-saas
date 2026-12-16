@@ -249,7 +249,7 @@ async function processKioskFacePunch(kiosk, imageBuffer, clientIp) {
 async function processKioskIdentifiedPunch(kiosk, employeeId, clientIp, rawPunchTime, evidence = {}) {
   const companyId = kiosk.company_id;
   const branchId = kiosk.branch_id;
-  const pipeline = kiosk.face_pipeline || 'mlkit_sface_v1';
+  const pipeline = kiosk.face_pipeline || 'yunet_sface_v2';
   const company = await loadCompanyForMobile(companyId);
   const branch = await loadBranchForMobile(companyId, branchId);
   const employee = await loadEmployeeForMobile(companyId, employeeId);

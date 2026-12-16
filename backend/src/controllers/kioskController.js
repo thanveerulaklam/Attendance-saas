@@ -131,7 +131,7 @@ const kioskFaceGallery = asyncHandler(async (req, res) => {
 });
 
 const kioskFaceProfiles = asyncHandler(async (req, res) => {
-  const pipeline = req.kiosk.face_pipeline || 'mlkit_sface_v1';
+  const pipeline = req.kiosk.face_pipeline || 'yunet_sface_v2';
   if (pipeline === YUNET_SFACE_MODEL) {
     const rows = await listYunetFaceProfiles(req.kiosk.company_id, req.kiosk.branch_id);
     return res.json({
@@ -178,7 +178,7 @@ const enrollKioskFaceProfile = asyncHandler(async (req, res) => {
     req.kiosk.branch_id,
     employeeId
   );
-  const pipeline = req.kiosk.face_pipeline || 'mlkit_sface_v1';
+  const pipeline = req.kiosk.face_pipeline || 'yunet_sface_v2';
   const requested = req.body?.model;
   if (pipeline === YUNET_SFACE_MODEL && requested !== YUNET_SFACE_MODEL) {
     throw new AppError('This kiosk registers faces with YuNet. Register again on this tablet.', 422, 'FACE_PIPELINE_MISMATCH');
@@ -228,7 +228,7 @@ const kioskFacePunch = asyncHandler(async (req, res) => {
 });
 
 const listKioskEmployees = asyncHandler(async (req, res) => {
-  const pipeline = req.kiosk.face_pipeline || 'mlkit_sface_v1';
+  const pipeline = req.kiosk.face_pipeline || 'yunet_sface_v2';
   const [items, suggestedEmployeeCode] = await Promise.all([
     pipeline === YUNET_SFACE_MODEL
       ? listYunetEnrollmentStatus(req.kiosk.company_id, req.kiosk.branch_id)
@@ -295,7 +295,7 @@ const removeKioskEmployeeFace = asyncHandler(async (req, res) => {
     req.kiosk.branch_id,
     employeeId
   );
-  if ((req.kiosk.face_pipeline || 'mlkit_sface_v1') === YUNET_SFACE_MODEL) {
+  if ((req.kiosk.face_pipeline || 'yunet_sface_v2') === YUNET_SFACE_MODEL) {
     await removeYunetFaceProfile(req.kiosk.company_id, employeeId);
     return res.json({ success: true, message: 'YuNet face registration removed. The previous registration was kept.' });
   }
