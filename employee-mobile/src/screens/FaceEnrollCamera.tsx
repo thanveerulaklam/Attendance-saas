@@ -1,16 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
-import { FaceCameraView, type FaceRecognitionEvent } from 'punchpay-face';
+import { FaceCameraView, speakAttendance, type FaceRecognitionEvent } from 'punchpay-face';
 import { enrollKioskFaceProfile } from '../api/kiosk';
-import { MOBILEFACE_MODEL } from '../face/engine';
+import { MOBILEFACE_MODEL, YUNET_SFACE_MODEL } from '../face/engine';
 import { colors } from '../theme';
 
 const STEPS = [
-  { id: 'straight', title: 'Look straight at the camera' },
-  { id: 'left', title: 'Turn slightly to your left' },
-  { id: 'right', title: 'Turn slightly to your right' },
-  { id: 'again', title: 'Look straight once more' },
+  { id: 'straight', title: 'Look straight at the camera', speech: 'Look straight' },
+  { id: 'left', title: 'Turn slightly to your left', speech: 'Turn left' },
+  { id: 'right', title: 'Turn slightly to your right', speech: 'Turn right' },
+  { id: 'again', title: 'Look straight once more', speech: 'Look straight' },
 ];
 const MIN_SAMPLE_SIMILARITY = 0.6;
 
@@ -32,6 +32,7 @@ type Props = {
   employeeId: number;
   employeeName: string;
   employeeCode: string;
+  recognitionModel?: typeof MOBILEFACE_MODEL | typeof YUNET_SFACE_MODEL;
   onDone: (message: string) => void;
   onCancel: () => void;
 };
@@ -40,6 +41,7 @@ export default function FaceEnrollCamera({
   employeeId,
   employeeName,
   employeeCode,
+  recognitionModel = MOBILEFACE_MODEL,
   onDone,
   onCancel,
 }: Props) {
@@ -50,6 +52,12 @@ export default function FaceEnrollCamera({
   const [saving, setSaving] = useState(false);
   const step = STEPS[stepIndex] || STEPS[STEPS.length - 1];
   const progress = useMemo(() => `${samples.length} of ${STEPS.length}`, [samples.length]);
+
+  useEffect(() => {
+    if (saving) return undefined;
+    speakAttendance(step.speech).catch(() => undefined);
+    return undefined;
+  }, [saving, step.id, step.speech]);
 
   const onRecognition = (event: { nativeEvent: FaceRecognitionEvent }) => {
     const payload = event.nativeEvent;
@@ -70,16 +78,20 @@ export default function FaceEnrollCamera({
       setSamples([]);
       setStepIndex(0);
       setMessage("Those photos don't match each other. Look straight at the camera and register again.");
+      speakAttendance('Look straight').catch(() => undefined);
       return;
     }
     setSaving(true);
     setMessage('Saving face registration…');
     enrollKioskFaceProfile(employeeId, {
-      model: MOBILEFACE_MODEL,
+      model: recognitionModel,
       dimension: payload.dimension || payload.embedding.length,
       embeddings: next,
     })
-      .then((res) => onDone(res.message || `Face registered for ${employeeName}`))
+      .then((res) => {
+        speakAttendance('Face registered successfully').catch(() => undefined);
+        onDone(res.message || `Face registered for ${employeeName}`);
+      })
       .catch((err: Error) => {
         setSaving(false);
         setSamples([]);
@@ -115,6 +127,7 @@ export default function FaceEnrollCamera({
         style={StyleSheet.absoluteFill}
         active={!saving}
         mode="enroll"
+        facePipeline={recognitionModel === YUNET_SFACE_MODEL ? 'yunet_sface_v2' : 'mlkit_sface_v1'}
         enrollStep={step.id}
         onRecognition={onRecognition}
       />

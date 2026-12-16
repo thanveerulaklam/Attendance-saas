@@ -12,6 +12,8 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.camera.view.transform.CoordinateTransform
+import androidx.camera.view.transform.ImageProxyTransformFactory
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.MlKit
@@ -20,15 +22,19 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.atan2
 
 class FaceCameraSession(private val host: FaceCameraView) {
   private val previewView = PreviewView(host.context)
   private val cameraExecutor = Executors.newSingleThreadExecutor()
   private val busy = AtomicBoolean(false)
   private var detector: com.google.mlkit.vision.face.FaceDetector? = null
+  private val yunet = YuNetDetector()
   private var cameraProvider: ProcessCameraProvider? = null
   private var started = false
   private var lastStatus = ""
@@ -112,6 +118,7 @@ class FaceCameraSession(private val host: FaceCameraView) {
     confirmId = -1
     confirmStreak = 0
     holdEmployee = -1
+    if (!busy.get()) yunet.close()
   }
 
   fun onPausedChanged() {
@@ -139,7 +146,13 @@ class FaceCameraSession(private val host: FaceCameraView) {
     provider.unbindAll()
     provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
     started = true
-    emitStatus(if (host.mode == "enroll") "Look at the camera" else "Ready — look at the camera")
+    emitStatus(
+      when (host.mode) {
+        "enroll" -> "Look at the camera"
+        "diagnose" -> "Diagnostic camera ready"
+        else -> "Ready — look at the camera"
+      }
+    )
   }
 
   private fun analyze(image: ImageProxy) {
@@ -151,8 +164,43 @@ class FaceCameraSession(private val host: FaceCameraView) {
     var imageOpen = true
     try {
       val bitmap = uprightBitmap(image)
+      if (host.mode == "diagnose") {
+        val crop = image.cropRect
+        host.diagnosticRotation = image.imageInfo.rotationDegrees
+        host.diagnosticBufferWidth = image.width
+        host.diagnosticBufferHeight = image.height
+        host.diagnosticCropLeft = crop.left
+        host.diagnosticCropTop = crop.top
+        host.diagnosticCropWidth = crop.width()
+        host.diagnosticCropHeight = crop.height()
+        val mapping = analysisToPreview(image)
+        host.diagnosticToView = mapping.matrix
+        host.diagnosticTransformReason = mapping.reason
+        host.diagnosticPreviewWidth = mapping.previewWidth
+        host.diagnosticPreviewHeight = mapping.previewHeight
+        image.close()
+        imageOpen = false
+        try {
+          Class.forName("expo.modules.punchpayface.FaceDiagnosticAnalyzer")
+            .getMethod(
+              "analyze",
+              FaceCameraView::class.java,
+              Bitmap::class.java,
+              java.lang.Long.TYPE,
+            )
+            .invoke(null, host, bitmap, startedAt)
+        } catch (err: Throwable) {
+          val cause = err.cause ?: err
+          emitStatus(cause.message ?: "Face diagnostic failed")
+        }
+        return
+      }
       image.close()
       imageOpen = false
+      if (host.facePipeline == "yunet_sface_v2") {
+        analyzeYuNet(bitmap, startedAt)
+        return
+      }
       val detectedAt = System.nanoTime()
       val faceDetector = detector ?: run {
         emitStatus("Face detector is not ready")
@@ -271,6 +319,60 @@ class FaceCameraSession(private val host: FaceCameraView) {
     }
   }
 
+  /**
+   * Maps the upright full-buffer analysis bitmap into preview coordinates.
+   * PreviewView.getOutputTransform() requires the main thread. The analysis
+   * bitmap is not mirrored. TextureView mode folds the view matrix, including
+   * scaleX = -1, into that transform.
+   */
+  private fun analysisToPreview(image: ImageProxy): PreviewMapping {
+    val source = try {
+      val factory = ImageProxyTransformFactory()
+      factory.setUsingRotationDegrees(true)
+      factory.setUsingCropRect(false)
+      factory.getOutputTransform(image)
+    } catch (err: Throwable) {
+      return PreviewMapping(null, err.message ?: "ImageProxy OutputTransform failed", previewView.width, previewView.height)
+    }
+    val slot = arrayOfNulls<PreviewMapping>(1)
+    val latch = CountDownLatch(1)
+    val posted = host.post {
+      try {
+        val width = previewView.width
+        val height = previewView.height
+        val target = previewView.outputTransform
+        if (target == null) {
+          slot[0] = PreviewMapping(null, "PreviewView transform info is not ready", width, height)
+        } else {
+          val coordinate = CoordinateTransform(source, target)
+          val matrix = Matrix()
+          coordinate.transform(matrix)
+          val values = FloatArray(9)
+          matrix.getValues(values)
+          slot[0] = PreviewMapping(values, "ready", width, height)
+        }
+      } catch (err: Throwable) {
+        slot[0] = PreviewMapping(null, err.message ?: "CoordinateTransform failed", previewView.width, previewView.height)
+      } finally {
+        latch.countDown()
+      }
+    }
+    if (!posted) {
+      return PreviewMapping(null, "Preview view is not attached to a window", previewView.width, previewView.height)
+    }
+    if (!latch.await(100, TimeUnit.MILLISECONDS)) {
+      return PreviewMapping(null, "Timed out waiting for the main thread", previewView.width, previewView.height)
+    }
+    return slot[0] ?: PreviewMapping(null, "Preview transform missing", previewView.width, previewView.height)
+  }
+
+  private data class PreviewMapping(
+    val matrix: FloatArray?,
+    val reason: String,
+    val previewWidth: Int,
+    val previewHeight: Int,
+  )
+
   private fun reject(bitmap: Bitmap, face: Face): String? {
     val box = face.boundingBox
     if (box.width() < 110 || box.height() < 110) return "Move closer"
@@ -345,6 +447,164 @@ class FaceCameraSession(private val host: FaceCameraView) {
     uprightBitmap?.recycle()
     uprightBitmap = rotated
     return rotated
+  }
+
+  private fun analyzeYuNet(bitmap: Bitmap, startedAt: Long) {
+    yunet.open(host.context.applicationContext)
+    val found = yunet.detect(bitmap)
+    if (found.faceCount != 1 || found.landmarks == null || found.box == null) {
+      confirmId = -1
+      confirmStreak = 0
+      holdEmployee = -1
+      emitStatus(if (found.faceCount > 1) "Only one face should be visible" else "Ready — look at the camera")
+      return
+    }
+    val points = found.landmarks
+    val quality = yunetQuality(bitmap, found.box, points)
+    if (quality != null) {
+      confirmId = -1
+      confirmStreak = 0
+      emitStatus(quality)
+      return
+    }
+    if (host.mode == "enroll") {
+      val pose = yunetPose(points)
+      val poseRejection = when (host.enrollStep) {
+        "left" -> if (pose < 0.12f) "Turn slightly to your left" else null
+        "right" -> if (pose > -0.12f) "Turn slightly to your right" else null
+        else -> if (abs(pose) > 0.18f) "Look straight at the camera" else null
+      }
+      if (poseRejection != null) {
+        emitStatus(poseRejection)
+        return
+      }
+    }
+    FaceAligner.warp(bitmap, points, alignedBitmap)
+    val embedding = FaceEngine.embed(alignedBitmap)
+    if (embedding == null) {
+      emitStatus("Could not read the face")
+      return
+    }
+    if (host.mode == "enroll") {
+      if (capturedStep != host.enrollStep) {
+        capturedStep = host.enrollStep
+        host.onRecognition(
+          mapOf(
+            "type" to "sample",
+            "step" to host.enrollStep,
+            "embedding" to embedding.toList(),
+            "dimension" to embedding.size,
+            "recognitionModel" to "yunet_sface_v2",
+          )
+        )
+      }
+      return
+    }
+    val ranked = FaceEngine.ranked(embedding)
+    val best = ranked.firstOrNull()
+    val second = ranked.getOrNull(1)
+    if (best == null) {
+      confirmId = -1
+      confirmStreak = 0
+      emitStatus("Face not recognized — try again")
+      return
+    }
+    val margin = if (second == null) Float.NaN else best.similarity - second.similarity
+    val outcome = when {
+      best.similarity < FaceEngine.threshold -> "UNKNOWN"
+      second != null && margin < FaceEngine.minMargin -> "AMBIGUOUS"
+      else -> "MATCH"
+    }
+    if (outcome != "MATCH" || host.paused) {
+      confirmId = -1
+      confirmStreak = 0
+      emitStatus(if (outcome == "AMBIGUOUS") "Two employees are too similar" else "Face not recognized — try again")
+      return
+    }
+    if (best.employeeId == holdEmployee) return
+    if (best.employeeId == confirmId) confirmStreak += 1 else {
+      confirmId = best.employeeId
+      confirmStreak = 1
+    }
+    if (confirmStreak < 2) {
+      emitStatus("Recognizing…")
+      return
+    }
+    holdEmployee = best.employeeId
+    val totalMs = (System.nanoTime() - startedAt) / 1_000_000
+    host.onRecognition(
+      mapOf(
+        "type" to "match",
+        "outcome" to "MATCH",
+        "employeeId" to best.employeeId,
+        "name" to best.name,
+        "similarity" to best.similarity,
+        "secondSimilarity" to (second?.similarity ?: Float.NaN),
+        "margin" to margin,
+        "threshold" to FaceEngine.threshold,
+        "recognitionModel" to "yunet_sface_v2",
+        "totalMs" to totalMs,
+      )
+    )
+  }
+
+  private fun yunetPose(points: Array<FloatArray>): Float {
+    val eye = DiagnosticGeometry.distance(points[0], points[1])
+    if (eye < 1f) return 0f
+    val mid = (points[0][0] + points[1][0]) / 2f
+    return (points[2][0] - mid) / eye
+  }
+
+  private fun yunetQuality(bitmap: Bitmap, box: FloatArray, points: Array<FloatArray>): String? {
+    if (box.size < 4 || bitmap.width == 0 || bitmap.height == 0) return "Move closer"
+    val widthRatio = box[2] / bitmap.width
+    if (widthRatio < 0.18f) return "Move closer"
+    val centerX = (box[0] + box[2] / 2f) / bitmap.width - 0.5f
+    val centerY = (box[1] + box[3] / 2f) / bitmap.height - 0.5f
+    if (abs(centerX) > 0.28f || abs(centerY) > 0.28f) return "Center your face"
+    val eye = DiagnosticGeometry.distance(points[0], points[1])
+    if (eye < 12f) return "Move closer"
+    val roll = Math.toDegrees(atan2((points[1][1] - points[0][1]).toDouble(), (points[1][0] - points[0][0]).toDouble()))
+    if (host.mode != "enroll" && abs(roll) > 20.0) return "Keep your face straight"
+    val stats = faceStats(bitmap, box)
+    if (stats.first < 40f || stats.first > 210f) return "Adjust the light"
+    if (stats.second < 12f) return "Hold still"
+    return null
+  }
+
+  private fun faceStats(bitmap: Bitmap, box: FloatArray): Pair<Float, Float> {
+    val left = box[0].toInt().coerceIn(0, bitmap.width - 1)
+    val top = box[1].toInt().coerceIn(0, bitmap.height - 1)
+    val width = box[2].toInt().coerceAtMost(bitmap.width - left).coerceAtLeast(1)
+    val height = box[3].toInt().coerceAtMost(bitmap.height - top).coerceAtLeast(1)
+    val grid = 32
+    val luma = FloatArray(grid * grid)
+    for (gy in 0 until grid) {
+      val y = (top + (gy + 0.5f) * height / grid).toInt().coerceIn(0, bitmap.height - 1)
+      for (gx in 0 until grid) {
+        val x = (left + (gx + 0.5f) * width / grid).toInt().coerceIn(0, bitmap.width - 1)
+        val color = bitmap.getPixel(x, y)
+        luma[gy * grid + gx] = 0.299f * ((color shr 16) and 0xFF) + 0.587f * ((color shr 8) and 0xFF) + 0.114f * (color and 0xFF)
+      }
+    }
+    var sum = 0f
+    for (value in luma) sum += value
+    val brightness = sum / luma.size
+    var lapSum = 0.0
+    var lapSq = 0.0
+    var count = 0
+    for (y in 1 until grid - 1) {
+      for (x in 1 until grid - 1) {
+        val index = y * grid + x
+        val lap = 4 * luma[index] - luma[index - 1] - luma[index + 1] - luma[index - grid] - luma[index + grid]
+        lapSum += lap
+        lapSq += lap * lap
+        count += 1
+      }
+    }
+    val mean = lapSum / count
+    val blur = (lapSq / count - mean * mean).toFloat()
+    return brightness to blur
   }
 
   private fun emitStatus(message: String) {
