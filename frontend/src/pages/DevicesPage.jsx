@@ -728,6 +728,7 @@ export default function DevicesPage() {
             </div>
           )}
           {SHOW_FIELD_FEATURES && (
+          <>
           <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-800">
             <input
               type="checkbox"
@@ -820,6 +821,7 @@ export default function DevicesPage() {
             {fieldAttendanceEnabled ? ' · then assign sites on each employee.' : ''}
           </p>
           )}
+          </>
           )}
           <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-800">
             <input
