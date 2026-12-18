@@ -19,6 +19,7 @@ const { loadBreaksByShiftIds } = require('./shiftService');
 const {
   classifyBreaks,
   computeWindowOvertimeMs,
+  normalizeOvertimePayMode,
   normalizeOvertimeWindow,
   parseDayTimeOverrides,
   applyShiftConfigForDate,
@@ -134,11 +135,7 @@ function rowToShiftConfig(row) {
     lateDeductionMode: String(row.late_deduction_mode || 'per_day').toLowerCase() === 'per_minute'
       ? 'per_minute'
       : 'per_day',
-    overtimePayMode: ['per_day', 'per_minute'].includes(
-      String(row.overtime_pay_mode || 'per_hour').toLowerCase()
-    )
-      ? String(row.overtime_pay_mode).toLowerCase()
-      : 'per_hour',
+    overtimePayMode: normalizeOvertimePayMode(row.overtime_pay_mode),
     overtimeWindow: normalizeOvertimeWindow(row.overtime_window),
     breaks: Array.isArray(row.breaks) ? row.breaks : [],
     dayTimeOverrides: parseDayTimeOverrides(row.day_time_overrides),

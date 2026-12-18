@@ -6,6 +6,7 @@ const {
   computeLateDeductionAmount,
   computeOvertimePayAmount,
   computeOverstayDeduction,
+  dayQualifiesForShiftFraction,
   computeWindowOvertimeMs,
   isLateDayEligible,
   resolveBreaks,
@@ -344,6 +345,33 @@ test('overtime pay modes: per hour, per day, per minute', () => {
   assert.equal(computeOvertimePayAmount({ ...base, payMode: 'per_hour' }), 200);
   assert.equal(computeOvertimePayAmount({ ...base, payMode: 'per_day' }), 300);
   assert.equal(computeOvertimePayAmount({ ...base, payMode: 'per_minute' }), 9000);
+});
+
+test('shift fraction pays half a day once the overtime block is complete', () => {
+  assert.equal(dayQualifiesForShiftFraction(3, 3), true);
+  assert.equal(dayQualifiesForShiftFraction(2.9, 3), false);
+  assert.equal(dayQualifiesForShiftFraction(6, 3), true);
+  const pay = {
+    includeOvertime: true,
+    allowOvertime: true,
+    payMode: 'shift_fraction',
+    shiftFraction: 0.5,
+    qualifyingHours: 3,
+    dailyRate: 800,
+    overtimeHours: 3,
+    overtimeDays: 1,
+  };
+  // 8-hour day, 3 hours OT, half shift = 4 hours of wages.
+  assert.equal(computeOvertimePayAmount({ ...pay, qualifiedOvertimeDays: 1 }), 400);
+  assert.equal(computeOvertimePayAmount({ ...pay, qualifiedOvertimeDays: 0 }), 0);
+  assert.equal(
+    computeOvertimePayAmount({ ...pay, shiftFraction: 0.75, qualifiedOvertimeDays: 1 }),
+    600
+  );
+  assert.equal(
+    computeOvertimePayAmount({ ...pay, shiftFraction: 1, qualifiedOvertimeDays: 2 }),
+    1600
+  );
 });
 
 test('break overstay: lunch per_day and tea per_minute', () => {

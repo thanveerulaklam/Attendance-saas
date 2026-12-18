@@ -6,6 +6,7 @@ export function overtimePayLabel(mode) {
   const m = String(mode || 'per_hour');
   if (m === 'per_day') return 'OT (per day)';
   if (m === 'per_minute') return 'OT (per minute)';
+  if (m === 'shift_fraction') return 'OT (shift fraction)';
   return 'OT (per hour)';
 }
 

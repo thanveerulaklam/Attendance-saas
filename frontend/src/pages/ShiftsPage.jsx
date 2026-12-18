@@ -587,6 +587,67 @@ function overtimeAmountLabel(form) {
   return 'Overtime rate per hour (₹)';
 }
 
+function overtimeSummaryText(shift) {
+  if (shift.allow_overtime === false) return 'Disabled';
+  if (shift.overtime_pay_mode === 'shift_fraction') {
+    const fraction = Number(shift.overtime_shift_fraction || 0.5);
+    const hours = Number(shift.overtime_qualifying_hours || 0);
+    const block = hours > 0 ? ` after ${hours}h` : '';
+    return `${fraction} shift${block} · ${overtimeWindowLabel(shift.overtime_window)}`;
+  }
+  const rate = shift.overtime_rate_mode === 'auto'
+    ? 'Auto'
+    : `₹${shift.overtime_rate_per_hour ?? 0}/hr`;
+  return `${rate} · ${overtimeWindowLabel(shift.overtime_window)}`;
+}
+
+function ShiftFractionFields({ form, onChange, disabled }) {
+  if ((form.overtime_pay_mode || 'per_hour') !== 'shift_fraction') return null;
+  const fraction = Number(form.overtime_shift_fraction || 0.5);
+  const need = Number(form.overtime_qualifying_hours || 0);
+  const dayHours = Number(form.required_hours_per_day || 8) || 8;
+  const paidHours = Math.round(fraction * dayHours * 100) / 100;
+  const extra = Math.round((paidHours - need) * 100) / 100;
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1">
+          <label className="text-[11px] font-medium text-slate-700">Shift paid as OT</label>
+          <select
+            value={String(form.overtime_shift_fraction ?? '0.5')}
+            onChange={onChange('overtime_shift_fraction')}
+            disabled={disabled}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs disabled:bg-slate-100"
+          >
+            <option value="0.5">0.5 shift (half day)</option>
+            <option value="0.75">0.75 shift</option>
+            <option value="1">1 shift (full day)</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-[11px] font-medium text-slate-700">OT hours needed</label>
+          <input
+            type="number"
+            min={0.5}
+            max={24}
+            step={0.5}
+            value={form.overtime_qualifying_hours ?? 3}
+            onChange={onChange('overtime_qualifying_hours')}
+            disabled={disabled}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs disabled:bg-slate-100"
+          />
+        </div>
+      </div>
+      <p className="text-[10px] text-slate-500">
+        Work at least {need || 0} overtime hours in a day and that day pays {fraction} of one day&apos;s wage
+        ({paidHours} hours on a {dayHours}-hour shift
+        {extra > 0 ? `, ${extra} hour${extra === 1 ? '' : 's'} more than the time worked` : ''}).
+        Longer overtime the same day still pays this once.
+      </p>
+    </div>
+  );
+}
+
 function syncLunchMinutesIntoBreaks(next) {
   const lunchMin = Number(next.lunch_minutes || 0);
   const breaks = Array.isArray(next.breaks) ? next.breaks.map((b) => ({ ...b })) : [];
@@ -630,6 +691,8 @@ function getEmptyForm(compact) {
     overtime_rate_mode: 'fixed',
     overtime_pay_mode: 'per_hour',
     overtime_window: 'total_extra',
+    overtime_shift_fraction: '0.5',
+    overtime_qualifying_hours: 3,
     breaks: compact ? [] : [emptyBreak({ allotted_minutes: 60 })],
   };
 }
@@ -851,6 +914,8 @@ export default function ShiftsPage() {
       late_deduction_mode: shift.late_deduction_mode || 'per_day',
       overtime_pay_mode: shift.overtime_pay_mode || 'per_hour',
       overtime_window: shift.overtime_window || 'total_extra',
+      overtime_shift_fraction: String(shift.overtime_shift_fraction ?? '0.5'),
+      overtime_qualifying_hours: shift.overtime_qualifying_hours ?? 3,
       breaks: (() => {
         const list = breaksFromShift(shift, shiftsCompactUi);
         return shiftHasLunch(shift)
@@ -1317,6 +1382,7 @@ export default function ShiftsPage() {
                       <option value="per_hour">Per extra hour</option>
                       <option value="per_day">Fixed per overtime day</option>
                       <option value="per_minute">Per extra minute</option>
+                      <option value="shift_fraction">Shift fraction (0.5 / 0.75 / 1)</option>
                     </select>
                   </div>
                 </div>
@@ -1339,6 +1405,12 @@ export default function ShiftsPage() {
                   </p>
                 </div>
                 )}
+                <ShiftFractionFields
+                  form={form}
+                  onChange={handleChange}
+                  disabled={creating || form.allow_overtime !== true}
+                />
+                {(form.overtime_pay_mode || 'per_hour') !== 'shift_fraction' && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700">
                     {overtimeAmountLabel(form)}
@@ -1359,6 +1431,7 @@ export default function ShiftsPage() {
                     placeholder="e.g. 100"
                   />
                 </div>
+                )}
               </div>
               )}
 
@@ -1596,7 +1669,9 @@ export default function ShiftsPage() {
                       }`}>
                         {shift.allow_overtime === false
                           ? 'OT disabled'
-                          : shift.overtime_rate_mode === 'auto'
+                          : shift.overtime_pay_mode === 'shift_fraction'
+                            ? `OT ${Number(shift.overtime_shift_fraction || 0.5)} shift`
+                            : shift.overtime_rate_mode === 'auto'
                             ? 'OT Auto'
                             : `OT ₹${shift.overtime_rate_per_hour ?? 0}/hr`}
                       </span>
@@ -1747,13 +1822,7 @@ export default function ShiftsPage() {
                       <div className="flex justify-between">
                         <dt className="text-slate-500">Overtime</dt>
                         <dd className="font-medium text-slate-800">
-                          {shift.allow_overtime === false
-                            ? 'Disabled'
-                            : `${
-                                shift.overtime_rate_mode === 'auto'
-                                  ? 'Auto'
-                                  : `₹${shift.overtime_rate_per_hour ?? 0}/hr`
-                              } · ${overtimeWindowLabel(shift.overtime_window)}`}
+                          {overtimeSummaryText(shift)}
                         </dd>
                       </div>
                       )}
@@ -1920,6 +1989,7 @@ export default function ShiftsPage() {
                       <option value="per_hour">Per extra hour</option>
                       <option value="per_day">Fixed per overtime day</option>
                       <option value="per_minute">Per extra minute</option>
+                      <option value="shift_fraction">Shift fraction (0.5 / 0.75 / 1)</option>
                     </select>
                   </div>
                 </div>
@@ -1942,6 +2012,12 @@ export default function ShiftsPage() {
                   </p>
                 </div>
                 )}
+                <ShiftFractionFields
+                  form={form}
+                  onChange={handleChange}
+                  disabled={savingEdit || form.allow_overtime !== true}
+                />
+                {(form.overtime_pay_mode || 'per_hour') !== 'shift_fraction' && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700">{overtimeAmountLabel(form)}</label>
                   <input
@@ -1959,6 +2035,7 @@ export default function ShiftsPage() {
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs disabled:bg-slate-100"
                   />
                 </div>
+                )}
               </div>
               )}
               {form.attendance_mode === 'day_based' && (

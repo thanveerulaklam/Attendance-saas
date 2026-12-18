@@ -469,8 +469,27 @@ function normalizeLateMode(raw) {
 
 function normalizeOvertimePayMode(raw) {
   const v = String(raw || 'per_hour').toLowerCase();
-  if (v === 'per_day' || v === 'per_minute') return v;
+  if (v === 'per_day' || v === 'per_minute' || v === 'shift_fraction') return v;
   return 'per_hour';
+}
+
+/** 0.5 = half a day's wage, 0.75 = three quarters, 1 = one full day. */
+function normalizeShiftFraction(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0.5;
+  return Math.min(2, Math.max(0.25, Math.round(n * 100) / 100));
+}
+
+/**
+ * A day earns the shift fraction once when its overtime reaches the configured block.
+ * qualifyingHours of 0 means any overtime that day qualifies.
+ */
+function dayQualifiesForShiftFraction(overtimeHours, qualifyingHours) {
+  const hours = Number(overtimeHours || 0);
+  if (!(hours > 0)) return false;
+  const need = Number(qualifyingHours || 0);
+  if (!(need > 0)) return true;
+  return hours + 1e-9 >= need;
 }
 
 function normalizeOvertimeWindow(raw) {
@@ -542,12 +561,25 @@ function computeOvertimePayAmount({
   overtimeHours,
   overtimeDays,
   overtimeMinutes,
+  qualifiedOvertimeDays,
+  shiftFraction,
+  qualifyingHours,
   dailyRate,
   shiftHours,
 }) {
   if (!includeOvertime || !allowOvertime) return 0;
   const mode = normalizeOvertimePayMode(payMode);
   const rate = Number(ratePerHour || 0);
+  if (mode === 'shift_fraction') {
+    const fraction = normalizeShiftFraction(shiftFraction);
+    const need = Number(qualifyingHours || 0);
+    const days = qualifiedOvertimeDays != null
+      ? Number(qualifiedOvertimeDays || 0)
+      : (need > 0 ? 0 : Number(overtimeDays || 0));
+    const daily = Number(dailyRate || 0);
+    if (!(days > 0) || !(fraction > 0) || !(daily > 0)) return 0;
+    return roundMoney(days * fraction * daily);
+  }
   if (mode === 'per_day') {
     return roundMoney(Number(overtimeDays || 0) * rate);
   }
@@ -596,6 +628,8 @@ module.exports = {
   shortestPunchBreakMinutes,
   normalizeLateMode,
   normalizeOvertimePayMode,
+  normalizeShiftFraction,
+  dayQualifiesForShiftFraction,
   normalizeOvertimeWindow,
   computeLateDeductionAmount,
   computeOverstayDeduction,

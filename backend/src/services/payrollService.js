@@ -45,8 +45,10 @@ const {
   computeLateDeductionAmount,
   computeOverstayDeduction,
   computeOvertimePayAmount,
+  dayQualifiesForShiftFraction,
   normalizeLateMode,
   normalizeOvertimePayMode,
+  normalizeShiftFraction,
   normalizeOvertimeWindow,
   isLateDayEligible,
   parseDayTimeOverrides,
@@ -361,6 +363,8 @@ function rowToShiftConfig(row) {
     lateDeductionMode: normalizeLateMode(row.late_deduction_mode),
     overtimePayMode: normalizeOvertimePayMode(row.overtime_pay_mode),
     overtimeWindow: normalizeOvertimeWindow(row.overtime_window),
+    overtimeShiftFraction: normalizeShiftFraction(row.overtime_shift_fraction),
+    overtimeQualifyingHours: Math.max(0, Number(row.overtime_qualifying_hours || 0)),
     breaks: Array.isArray(row.breaks) ? row.breaks : [],
     dayTimeOverrides: parseDayTimeOverrides(row.day_time_overrides),
     defaultStartHour: startHour,
@@ -394,6 +398,8 @@ const PAYROLL_SHIFT_COLUMNS = `
        overtime_rate_mode,
        overtime_pay_mode,
        overtime_window,
+       overtime_shift_fraction,
+       overtime_qualifying_hours,
        day_time_overrides`;
 
 async function attachPayrollShiftBreaks(client, config) {
@@ -459,8 +465,13 @@ function withPayRuleSummaryFields(base, shift, extras = {}) {
     overtimeWindow: shift.overtimeWindow || 'total_extra',
     overtimeDays: extras.overtimeDays || 0,
     overtimeMinutes: extras.overtimeMinutes || 0,
+    overtimeQualifiedDays: extras.overtimeQualifiedDays || 0,
     breakOverstay: extras.breakOverstay || [],
   };
+}
+
+function shiftFractionDayCount(shift, overtimeHours) {
+  return dayQualifiesForShiftFraction(overtimeHours, shift?.overtimeQualifyingHours) ? 1 : 0;
 }
 
 function shouldCountLateDay(shift, minutesLate) {
@@ -547,6 +558,9 @@ function resolveOvertimePay({
     overtimeHours: summary.overtimeHours,
     overtimeDays: summary.overtimeDays,
     overtimeMinutes: summary.overtimeMinutes,
+    qualifiedOvertimeDays: summary.overtimeQualifiedDays,
+    shiftFraction: shiftConfig.overtimeShiftFraction,
+    qualifyingHours: shiftConfig.overtimeQualifyingHours,
     dailyRate,
     shiftHours,
   });
@@ -740,6 +754,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
     let presentWorkingDays = 0;
     let totalOvertimeMs = 0;
     let overtimeDays = 0;
+    let overtimeQualifiedDays = 0;
     const breakOverstayAcc = new Map();
     let totalLateMs = 0;
     let totalLunchOverMs = 0;
@@ -761,6 +776,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
       let rawAbsenceHours = 0;
       let overtimeHours = 0;
       let overtimeDays = 0;
+      let overtimeQualifiedDays = 0;
       let overtimeMinutesAcc = 0;
       const breakOverstayAcc = new Map();
 
@@ -827,6 +843,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
             overtimeHours += dayOtHours;
             overtimeMinutesAcc += dayOtMin;
             overtimeDays += 1;
+            overtimeQualifiedDays += shiftFractionDayCount(shift, dayOtHours);
           }
         }
         if (hoursInside >= required) {
@@ -936,6 +953,12 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
         rawAbsenceHours = settlement.rawAbsenceHours;
         rawAbsenceDays = settlement.rawAbsenceDays;
         overtimeHours = Math.max(0, monthlyWorkedHours - monthlyRequiredHours);
+        if (normalizeOvertimePayMode(shift.overtimePayMode) === 'shift_fraction') {
+          const need = Number(shift.overtimeQualifyingHours || 0);
+          overtimeQualifiedDays = need > 0
+            ? Math.floor(Number(overtimeHours) / need)
+            : (Number(overtimeHours) > 0 ? 1 : 0);
+        }
       }
 
       const adjacentHolidayAbsentKeys =
@@ -1022,6 +1045,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
       }, shift, {
         overtimeDays,
         overtimeMinutes: overtimeMinutesAcc,
+        overtimeQualifiedDays,
         breakOverstay: Array.from(breakOverstayAcc.values()),
       });
       const overridesMap = await loadOverridesMap(
@@ -1085,6 +1109,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
       if (status.overtimeHours && status.overtimeHours > 0) {
         totalOvertimeMs += status.overtimeHours * 60 * 60 * 1000;
         overtimeDays += 1;
+        overtimeQualifiedDays += shiftFractionDayCount(shift, status.overtimeHours);
       }
       accumulateBreakOverstay(breakOverstayAcc, status);
 
@@ -1249,6 +1274,7 @@ async function getAttendanceSummary(companyId, employeeId, year, month, options 
     }, shift, {
       overtimeDays,
       overtimeMinutes,
+      overtimeQualifiedDays,
       breakOverstay: Array.from(breakOverstayAcc.values()),
     });
     const overridesMap = await loadOverridesMap(
@@ -1412,6 +1438,7 @@ async function getAttendanceSummaryForRange(companyId, employeeId, startDateStr,
     let halfDayDays = 0;
     let totalOvertimeMs = 0;
     let overtimeDays = 0;
+    let overtimeQualifiedDays = 0;
     const breakOverstayAcc = new Map();
     let rawAbsenceHours = 0;
 
@@ -1611,6 +1638,7 @@ async function getAttendanceSummaryForRange(companyId, employeeId, startDateStr,
         if (status.overtimeHours && status.overtimeHours > 0) {
           totalOvertimeMs += status.overtimeHours * 60 * 60 * 1000;
           overtimeDays += 1;
+          overtimeQualifiedDays += shiftFractionDayCount(shift, status.overtimeHours);
         }
         accumulateBreakOverstay(breakOverstayAcc, status);
 
@@ -1750,6 +1778,7 @@ async function getAttendanceSummaryForRange(companyId, employeeId, startDateStr,
     }, shift, {
       overtimeDays,
       overtimeMinutes,
+      overtimeQualifiedDays,
       breakOverstay: Array.from(breakOverstayAcc.values()),
     });
     const overridesMap = await loadOverridesMap(

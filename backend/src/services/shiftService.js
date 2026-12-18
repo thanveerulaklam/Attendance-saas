@@ -5,6 +5,7 @@ const {
   parseTimeToMinutes,
   normalizeLateMode,
   normalizeOvertimePayMode,
+  normalizeShiftFraction,
   normalizeOvertimeWindow,
 } = require('../utils/shiftRules');
 
@@ -150,6 +151,8 @@ const SHIFT_COLUMNS = `
        overtime_rate_mode,
        overtime_pay_mode,
        overtime_window,
+       overtime_shift_fraction,
+       overtime_qualifying_hours,
        day_time_overrides,
        created_at`;
 
@@ -277,9 +280,11 @@ async function createShift(companyId, data) {
          overtime_rate_mode,
          overtime_pay_mode,
          overtime_window,
+         overtime_shift_fraction,
+         overtime_qualifying_hours,
          day_time_overrides
        )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
        RETURNING ${SHIFT_COLUMNS}`,
       [
         companyId,
@@ -306,6 +311,8 @@ async function createShift(companyId, data) {
         parsedForDb.overtimeRateMode,
         parsedForDb.overtimePayMode,
         parsedForDb.overtimeWindow,
+        parsedForDb.overtimeShiftFraction,
+        parsedForDb.overtimeQualifyingHours,
         parsedForDb.dayTimeOverrides || {},
       ]
     );
@@ -409,6 +416,11 @@ function parseShiftData(data) {
   const lateDeductionMode = normalizeLateMode(data.late_deduction_mode);
   const overtimePayMode = normalizeOvertimePayMode(data.overtime_pay_mode);
   const overtimeWindow = normalizeOvertimeWindow(data.overtime_window);
+  const overtimeShiftFraction = normalizeShiftFraction(data.overtime_shift_fraction);
+  const qualifyingRaw = Number(data.overtime_qualifying_hours);
+  const overtimeQualifyingHours = Number.isFinite(qualifyingRaw)
+    ? Math.min(24, Math.max(0, Math.round(qualifyingRaw * 100) / 100))
+    : 0;
   const weeklyOffDays = Array.isArray(data.weekly_off_days)
     ? data.weekly_off_days.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
     : [];
@@ -444,6 +456,8 @@ function parseShiftData(data) {
     overtimeRateMode,
     overtimePayMode,
     overtimeWindow,
+    overtimeShiftFraction,
+    overtimeQualifyingHours,
     breaks,
     breaksProvided,
     noLunch,
@@ -558,8 +572,10 @@ async function updateShift(companyId, shiftId, data) {
          overtime_rate_mode = $22,
          overtime_pay_mode = $23,
          overtime_window = $24,
-         day_time_overrides = $25
-       WHERE company_id = $1 AND id = $26
+         overtime_shift_fraction = $25,
+         overtime_qualifying_hours = $26,
+         day_time_overrides = $27
+       WHERE company_id = $1 AND id = $28
        RETURNING ${SHIFT_COLUMNS}`,
       [
         companyId,
@@ -586,6 +602,8 @@ async function updateShift(companyId, shiftId, data) {
         parsedForDb.overtimeRateMode,
         parsedForDb.overtimePayMode,
         parsedForDb.overtimeWindow,
+        parsedForDb.overtimeShiftFraction,
+        parsedForDb.overtimeQualifyingHours,
         parsedForDb.dayTimeOverrides || {},
         shiftId,
       ]
