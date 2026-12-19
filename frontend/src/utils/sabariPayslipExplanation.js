@@ -128,6 +128,10 @@ export function sabariPayslipExplanation(explanation, money) {
     `If all 7 days have no punches, the only absence fine is ${money(explanation.absenceSeven)}. The Sunday fine is not added again. If Sunday was worked and Monday to Saturday had no punches, the absence fine is ${money(explanation.absenceMonToSat)}. A week-off does not remove the ${money(explanation.absenceSeven)} fine when all seven days have no punches.`,
     ];
 
+  const weeksBySaturday = new Map(
+    (explanation.weeks || []).map((week) => [String(week.saturday || '').slice(0, 10), week])
+  );
+
   const dayRows = explanation.days.map((day) => {
     const applied = [];
     if (day.weekOff && Number(day.punchCount) === 0) applied.push('Week-off');
@@ -151,6 +155,15 @@ export function sabariPayslipExplanation(explanation, money) {
       );
     }
     if (applied.length === 0 && Number(day.insideHours) > 0 && !explanation.hourlyOnly) applied.push('Meets the day rule');
+    const week = explanation.hourlyOnly ? null : weeksBySaturday.get(String(day.date || '').slice(0, 10));
+    if (week && Number(week.weekBonus) > 0) applied.push(`Full-week bonus ${money(week.weekBonus)}`);
+    if (week && Number(week.absenceAmount) > 0) {
+      applied.push(
+        week.heldAbsence
+          ? `Weekly deduction ${money(week.absenceAmount)}, held for the next salary`
+          : `Weekly deduction ${money(week.absenceAmount)}`
+      );
+    }
     return [
       formatSabariDate(day.date),
       day.firstIn ? formatSabariClock(day.firstIn) : '—',
