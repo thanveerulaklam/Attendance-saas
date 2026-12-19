@@ -6,7 +6,7 @@ const {
   computeNextAmcDueDate,
   branchesAllowedTotal,
 } = require('../services/companyService');
-const { updateProfileConfig } = require('../services/payrollProfiles/sriSabariPayroll');
+const { unlockProfileConfig, updateProfileConfig } = require('../services/payrollProfiles/sriSabariPayroll');
 const { getEffectiveEmployeeLimit } = require('../services/employeeService');
 const branchService = require('../services/branchService');
 const { getFeaturesForCountry } = require('../config/region');
@@ -50,6 +50,7 @@ async function getCurrentCompany(req, res, next) {
 
     const companyRest = { ...company };
     delete companyRest.billing_notes;
+    delete companyRest.payroll_profile_config;
 
     return res.json({
       success: true,
@@ -115,9 +116,11 @@ async function updateCurrentCompany(req, res, next) {
       });
     }
 
+    const safeUpdated = { ...updated };
+    delete safeUpdated.payroll_profile_config;
     return res.json({
       success: true,
-      data: updated,
+      data: safeUpdated,
     });
   } catch (err) {
     next(err);
@@ -152,9 +155,11 @@ async function updateSubscriptionHandler(req, res, next) {
       });
     }
 
+    const safeUpdated = { ...updated };
+    delete safeUpdated.payroll_profile_config;
     return res.json({
       success: true,
-      data: updated,
+      data: safeUpdated,
     });
   } catch (err) {
     next(err);
@@ -265,9 +270,19 @@ async function deleteBranchHandler(req, res, next) {
   }
 }
 
+async function unlockPayrollProfileConfig(req, res, next) {
+  try {
+    const config = await unlockProfileConfig(req.companyId, req.body?.password);
+    return res.json({ success: true, data: { payroll_profile_config: config } });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function updatePayrollProfileConfig(req, res, next) {
   try {
-    const row = await updateProfileConfig(req.companyId, req.body || {});
+    const { password, ...config } = req.body || {};
+    const row = await updateProfileConfig(req.companyId, config, password);
     return res.json({ success: true, data: row });
   } catch (err) {
     next(err);
@@ -277,6 +292,7 @@ async function updatePayrollProfileConfig(req, res, next) {
 module.exports = {
   getCurrentCompany,
   updateCurrentCompany,
+  unlockPayrollProfileConfig,
   updatePayrollProfileConfig,
   updateSubscriptionHandler,
   listBranchesHandler,

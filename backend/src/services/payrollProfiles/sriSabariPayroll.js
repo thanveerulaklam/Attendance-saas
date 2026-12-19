@@ -1,3 +1,4 @@
+const bcrypt = require('bcrypt');
 const { pool } = require('../../config/database');
 const { AppError } = require('../../utils/AppError');
 const { getCompanyTimezone } = require('../companyService');
@@ -19,6 +20,16 @@ const {
   addDays,
   weekStartSunday,
 } = require('./sriSabari');
+
+// Hash of the store pay-rules password. The password itself is not stored.
+const STORE_PAY_RULES_PASSWORD_HASH = '$2b$10$lCP0evUp5yM.db.BvRI3huZM2mbWY.icYrVS1HYgtC2DpN5G1dCRS';
+
+async function assertStorePayRulesPassword(password) {
+  const ok = await bcrypt.compare(String(password || ''), STORE_PAY_RULES_PASSWORD_HASH);
+  if (!ok) {
+    throw new AppError('Wrong password', 403);
+  }
+}
 
 async function loadCompanyProfile(client, companyId) {
   const db = client || pool;
@@ -296,7 +307,17 @@ async function previewSriSabariLines(companyId, employee, { rangeStart, rangeEnd
   );
 }
 
-async function updateProfileConfig(companyId, config) {
+async function unlockProfileConfig(companyId, password) {
+  await assertStorePayRulesPassword(password);
+  const profile = await loadCompanyProfile(null, companyId);
+  if (!profile) {
+    throw new AppError('Payroll timings can be edited only for this store profile', 400);
+  }
+  return profile.config;
+}
+
+async function updateProfileConfig(companyId, config, password) {
+  await assertStorePayRulesPassword(password);
   const profile = await loadCompanyProfile(null, companyId);
   if (!profile) {
     throw new AppError('Payroll timings can be edited only for this store profile', 400);
@@ -319,6 +340,7 @@ module.exports = {
   saveRuleBreakdown,
   createManualCarry,
   listCarry,
+  unlockProfileConfig,
   updateProfileConfig,
   previewSriSabariLines,
   previewForEmployee,

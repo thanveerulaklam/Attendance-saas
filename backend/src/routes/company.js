@@ -2,6 +2,7 @@ const express = require('express');
 const {
   getCurrentCompany,
   updateCurrentCompany,
+  unlockPayrollProfileConfig,
   updatePayrollProfileConfig,
   updateSubscriptionHandler,
   listBranchesHandler,
@@ -66,6 +67,7 @@ router.get('/', withCompanyAuth, getCurrentCompany);
 
 // PUT /api/company
 router.put('/', withCompanyAuth, updateCurrentCompany);
+router.post('/payroll-profile-unlock', adminOnly, unlockPayrollProfileConfig);
 router.put('/payroll-profile-config', adminOnly, updatePayrollProfileConfig);
 
 // Branches (list: admin+hr with HR scope; create: admin only)

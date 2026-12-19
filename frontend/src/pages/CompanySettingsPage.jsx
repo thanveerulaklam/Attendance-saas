@@ -108,6 +108,9 @@ export default function CompanySettingsPage() {
   const [saved, setSaved] = useAutoDismiss(false);
   const [payrollProfile, setPayrollProfile] = useState(null);
   const [sabariConfig, setSabariConfig] = useState(null);
+  const [sabariUnlocked, setSabariUnlocked] = useState(false);
+  const [sabariPassword, setSabariPassword] = useState('');
+  const [sabariUnlocking, setSabariUnlocking] = useState(false);
   const [sabariSaving, setSabariSaving] = useState(false);
   const [sabariSaved, setSabariSaved] = useAutoDismiss(false);
   const [sabariError, setSabariError] = useState(null);
@@ -223,25 +226,9 @@ export default function CompanySettingsPage() {
           currency: data.currency || 'INR',
         });
         setPayrollProfile(data.payroll_profile || null);
-        setSabariConfig(
-          data.payroll_profile === 'sri_sabari_v1'
-            ? data.payroll_profile_config || {
-                shiftStart: '10:00',
-                lateGraceMinutes: 0,
-                requiredHours: { male: 11, female: 10 },
-                lateDeduction: 100,
-                shortHoursDeduction: 100,
-                ot: {
-                  male: { aboveHours: 13, amount: 100 },
-                  female: { aboveHours: 11.5, amount: 25 },
-                },
-                sundayBonus: { male: 300, female: 200 },
-                sundayAbsence: { male: 300, female: 200 },
-                fullWeekBonus: { male: 300, female: 200 },
-                absence: { sevenDays: { male: 600, female: 400 }, monToSat: { male: 300, female: 200 } },
-              }
-            : null
-        );
+        setSabariConfig(null);
+        setSabariUnlocked(false);
+        setSabariPassword('');
       } catch (err) {
         if (!isMounted) return;
         setError(err.message || 'Unable to load company profile');
@@ -851,7 +838,62 @@ export default function CompanySettingsPage() {
         </form>
       </section>
 
-      {isAdmin && payrollProfile === 'sri_sabari_v1' && sabariConfig && (
+      {isAdmin && payrollProfile === 'sri_sabari_v1' && !sabariUnlocked && (
+        <section className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-soft">
+          <h2 className="text-sm font-semibold text-slate-900">Store pay rules</h2>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Enter the password to see and edit the timings and amounts for this store.
+          </p>
+          {sabariError && (
+            <p className="mt-3 text-[11px] text-rose-600">{sabariError}</p>
+          )}
+          <form
+            className="mt-4 flex flex-wrap items-end gap-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setSabariUnlocking(true);
+              setSabariError(null);
+              try {
+                const res = await authFetch('/api/company/payroll-profile-unlock', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ password: sabariPassword }),
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(json.message || 'Could not open pay rules');
+                setSabariConfig(json.data?.payroll_profile_config || null);
+                setSabariUnlocked(true);
+              } catch (err) {
+                setSabariUnlocked(false);
+                setSabariConfig(null);
+                setSabariError(err.message || 'Could not open pay rules');
+              } finally {
+                setSabariUnlocking(false);
+              }
+            }}
+          >
+            <label className="text-xs font-medium text-slate-700">
+              Password
+              <input
+                type="password"
+                value={sabariPassword}
+                onChange={(e) => setSabariPassword(e.target.value)}
+                autoComplete="off"
+                className="mt-1 block w-56 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={sabariUnlocking || !sabariPassword}
+              className="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+            >
+              {sabariUnlocking ? 'Opening…' : 'Open pay rules'}
+            </button>
+          </form>
+        </section>
+      )}
+
+      {isAdmin && payrollProfile === 'sri_sabari_v1' && sabariUnlocked && sabariConfig && (
         <section className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-soft">
           <h2 className="text-sm font-semibold text-slate-900">Store pay rules</h2>
           <p className="mt-0.5 text-[11px] text-slate-500">
@@ -1029,7 +1071,7 @@ export default function CompanySettingsPage() {
                   const res = await authFetch('/api/company/payroll-profile-config', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(sabariConfig),
+                    body: JSON.stringify({ ...sabariConfig, password: sabariPassword }),
                   });
                   const json = await res.json().catch(() => ({}));
                   if (!res.ok) throw new Error(json.message || 'Could not save pay rules');
