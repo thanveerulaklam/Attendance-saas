@@ -34,6 +34,31 @@ export function formatSabariPunchLine(text) {
 }
 
 /**
+ * Punch column text. A punch marked by hand is wrapped in double stars
+ * so it stands out on the printed slip. The table itself is already bold.
+ */
+export function formatSabariPunchRecords(day) {
+  const punches = Array.isArray(day?.punches) ? day.punches : [];
+  const manual = Array.isArray(day?.manualPunches) ? day.manualPunches : [];
+  if (punches.length > 0) {
+    return punches
+      .map((line, index) => {
+        const text = formatSabariPunchLine(line);
+        return manual[index] === true ? `**${text}**` : text;
+      })
+      .join(', ');
+  }
+  if (Number(day?.punchCount) > 0 && day?.firstIn) {
+    return formatSabariPunchLine(
+      [day.firstIn && `${day.firstIn} in`, day.lastPunch && day.lastPunch !== day.firstIn ? `${day.lastPunch} out` : '']
+        .filter(Boolean)
+        .join(', ')
+    );
+  }
+  return '0';
+}
+
+/**
  * Calendar day in the company timezone.
  * A database date often arrives as the previous UTC evening, so slicing the
  * timestamp would show Saturday for a Sunday week.

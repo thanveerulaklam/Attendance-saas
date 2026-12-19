@@ -162,6 +162,7 @@ test('punches saved as in are paired in order, the same way attendance shows the
   assert.equal(allIn.explanation.days[0].lastPunch, '21:00');
   assert.equal(allIn.explanation.days[0].insideMinutes, 600);
   assert.deepEqual(allIn.explanation.days[0].punches, ['10:00 in', '14:00 out', '15:00 in', '21:00 out']);
+  assert.deepEqual(allIn.explanation.days[0].manualPunches, [false, false, false, false]);
   assert.equal(allIn.explanation.requiredHours, 11);
 
   const openInStaysOnThatDay = calculateSriSabari(base({
@@ -177,6 +178,20 @@ test('punches saved as in are paired in order, the same way attendance shows the
   }));
   assert.equal(openInStaysOnThatDay.hourlyPay, 750);
   assert.equal(openInStaysOnThatDay.presentDays, 2);
+});
+
+test('a manually marked punch stays on the day and is flagged for the payslip', () => {
+  const marked = calculateSriSabari(base({
+    rangeStart: '2026-09-28',
+    rangeEnd: '2026-09-28',
+    punches: [
+      { ...punch('2026-09-28', 10, 0, 'in'), manual: true },
+      punch('2026-09-28', 21, 0, 'out'),
+    ],
+  }));
+  assert.deepEqual(marked.explanation.days[0].punches, ['10:00 in', '21:00 out']);
+  assert.deepEqual(marked.explanation.days[0].manualPunches, [true, false]);
+  assert.equal(marked.explanation.days[0].insideMinutes, 660);
 });
 
 test('lunch punch-out is excluded, and time before 10:00 and after 22:00 still counts', () => {

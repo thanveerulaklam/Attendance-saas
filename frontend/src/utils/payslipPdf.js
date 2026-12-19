@@ -7,7 +7,7 @@ import {
   resolvePayslipAttendanceDates,
 } from './payslipAttendance';
 import { lateDeductionLabel, overtimePayLabel } from './payrollPayLabels';
-import { calendarYmd, formatSabariDate, formatSabariDuration, formatSabariPunchLine, sabariPayslipExplanation } from './sabariPayslipExplanation';
+import { calendarYmd, formatSabariDate, formatSabariDuration, formatSabariPunchRecords, sabariPayslipExplanation } from './sabariPayslipExplanation';
 
 const LAYOUTS = {
   a5: {
@@ -689,15 +689,7 @@ function renderSabariPayslipPage(doc, params) {
   const weekHours = formatSabariDuration(totalMinutes);
   const dayBody = [];
   days.forEach((day, index) => {
-    const punchText = formatSabariPunchLine(
-      Array.isArray(day.punches) && day.punches.length
-        ? day.punches.join(', ')
-        : Number(day.punchCount) > 0 && day.firstIn
-          ? [day.firstIn && `${day.firstIn} in`, day.lastPunch && day.lastPunch !== day.firstIn ? `${day.lastPunch} out` : '']
-              .filter(Boolean)
-              .join(', ')
-          : '0'
-    );
+    const punchText = formatSabariPunchRecords(day);
     dayBody.push([
       sheetDate(day.date),
       punchText,

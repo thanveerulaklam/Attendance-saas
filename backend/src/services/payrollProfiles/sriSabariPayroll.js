@@ -70,7 +70,7 @@ async function loadPunches(client, companyId, employeeId, rangeStart, rangeEnd) 
   const to = addDays(rangeEnd, 1);
   const tz = getActiveCompanyTimezone();
   const result = await db.query(
-    `SELECT punch_time, punch_type
+    `SELECT punch_time, punch_type, device_id, punch_source
      FROM attendance_logs
      WHERE company_id = $1
        AND employee_id = $2
@@ -82,11 +82,14 @@ async function loadPunches(client, companyId, employeeId, rangeStart, rangeEnd) 
   return result.rows.map((row) => {
     const at = new Date(row.punch_time).getTime();
     const ymd = ymdFromDate(row.punch_time, tz);
+    const deviceId = String(row.device_id || '').toLowerCase();
+    const punchSource = String(row.punch_source || '').toLowerCase();
     return {
       type: String(row.punch_type || '').toLowerCase(),
       at,
       ymd,
       minutes: minutesFromMidnight(row.punch_time, tz),
+      manual: deviceId === 'manual' || punchSource === 'manual',
     };
   });
 }

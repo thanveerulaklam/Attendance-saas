@@ -2482,7 +2482,7 @@ function sabariExplanationNeedsRefresh(sabari) {
 function sabariExplanationNeedsPunchLines(sabari) {
   const days = sabari?.explanation?.days;
   if (!Array.isArray(days) || days.length === 0) return false;
-  return days.some((day) => !Array.isArray(day.punches));
+  return days.some((day) => !Array.isArray(day.punches) || !Array.isArray(day.manualPunches));
 }
 
 async function withSabariExplanation(companyId, employee, sabari, range) {
@@ -2501,15 +2501,24 @@ async function withSabariExplanation(companyId, employee, sabari, range) {
     });
     if (!live?.breakdown?.explanation) return sabari;
     if (refresh) return { ...sabari, explanation: live.breakdown.explanation };
-    const byDate = new Map((live.breakdown.explanation.days || []).map((day) => [day.date, day.punches || []]));
+    const byDate = new Map(
+      (live.breakdown.explanation.days || []).map((day) => [
+        day.date,
+        { punches: day.punches || [], manualPunches: day.manualPunches || [] },
+      ])
+    );
     return {
       ...sabari,
       explanation: {
         ...sabari.explanation,
-        days: sabari.explanation.days.map((day) => ({
-          ...day,
-          punches: byDate.get(day.date) || [],
-        })),
+        days: sabari.explanation.days.map((day) => {
+          const liveDay = byDate.get(day.date);
+          return {
+            ...day,
+            punches: liveDay?.punches || [],
+            manualPunches: liveDay?.manualPunches || [],
+          };
+        }),
       },
     };
   } catch {
