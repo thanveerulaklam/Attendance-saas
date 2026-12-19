@@ -82,6 +82,10 @@ export default function EmployeeFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useAutoDismiss(null);
   const [sabariProfile, setSabariProfile] = useState(false);
+  const [ratePassword, setRatePassword] = useState('');
+  const [rateUnlocked, setRateUnlocked] = useState(false);
+  const [rateUnlocking, setRateUnlocking] = useState(false);
+  const [ratePasswordError, setRatePasswordError] = useState('');
   const [weekOffDay, setWeekOffDay] = useState('');
   const [carryAmount, setCarryAmount] = useState('');
   const [carryNote, setCarryNote] = useState('');
@@ -244,6 +248,10 @@ export default function EmployeeFormModal({
       }
       setErrors({});
       setToast(null);
+      setRatePassword('');
+      setRateUnlocked(false);
+      setRateUnlocking(false);
+      setRatePasswordError('');
     }
   }, [open, employee]);
 
@@ -416,6 +424,10 @@ export default function EmployeeFormModal({
       if (gender !== 'male' && gender !== 'female') {
         nextErrors.gender = 'Choose male or female for this store’s pay rules';
       }
+      const rateChanged = !isEdit || Number(basicSalary) !== Number(employee?.basic_salary);
+      if (rateChanged && !rateUnlocked) {
+        nextErrors.basicSalary = 'Enter the password to edit the hourly rate';
+      }
     }
 
     if (!STATUS_OPTIONS.some((opt) => opt.value === status)) {
@@ -455,6 +467,9 @@ export default function EmployeeFormModal({
         iban: showUaeFields && iban.trim() !== '' ? iban.replace(/\s+/g, '').toUpperCase() : null,
         contract_type: showUaeFields ? contractType : 'unlimited',
         basic_salary: Number(basicSalary),
+        ...(sabariProfile && (!isEdit || Number(basicSalary) !== Number(employee?.basic_salary))
+          ? { password: ratePassword }
+          : {}),
         daily_travel_allowance: dailyTravelAllowance.trim() === '' ? 0 : Number(dailyTravelAllowance),
         other_allowance: otherAllowance.trim() === '' ? 0 : Number(otherAllowance),
         esi_mode: showIndiaStatutory ? esiMode : 'fixed',
@@ -779,10 +794,59 @@ export default function EmployeeFormModal({
                   step="0.01"
                   value={basicSalary}
                   onChange={(e) => setBasicSalary(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary-300 focus:outline-none focus:ring-2 focus:ring-primary-100"
+                  readOnly={sabariProfile && !rateUnlocked}
+                  className={`mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary-300 focus:outline-none focus:ring-2 focus:ring-primary-100 ${
+                    sabariProfile && !rateUnlocked ? 'bg-slate-50 text-slate-600' : ''
+                  }`}
                   placeholder={salaryType === 'per_day' ? '400' : '40000'}
                 />
               </label>
+              {sabariProfile && !rateUnlocked && (
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Password to edit the hourly rate
+                    <input
+                      type="password"
+                      value={ratePassword}
+                      onChange={(e) => {
+                        setRatePassword(e.target.value);
+                        setRatePasswordError('');
+                      }}
+                      autoComplete="off"
+                      className="mt-1 block w-44 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={rateUnlocking || !ratePassword}
+                    onClick={async () => {
+                      setRateUnlocking(true);
+                      setRatePasswordError('');
+                      try {
+                        const res = await authFetch('/api/employees/pay-password', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ password: ratePassword }),
+                        });
+                        const json = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(json.message || 'Wrong password');
+                        setRateUnlocked(true);
+                      } catch (err) {
+                        setRateUnlocked(false);
+                        setRatePasswordError(err.message || 'Wrong password');
+                      } finally {
+                        setRateUnlocking(false);
+                      }
+                    }}
+                    className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {rateUnlocking ? 'Checking…' : 'Unlock'}
+                  </button>
+                </div>
+              )}
+              {ratePasswordError && (
+                <p className="mt-1 text-[11px] text-rose-600">{ratePasswordError}</p>
+              )}
               {errors.basicSalary && (
                 <p className="mt-1 text-[11px] text-rose-600">{errors.basicSalary}</p>
               )}

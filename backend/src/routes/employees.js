@@ -8,6 +8,7 @@ const {
   downloadSabariPayTemplate,
   importSabariPaySheet,
   bulkImportEmployees,
+  verifyPayPassword,
   getEmployeeById,
   updateEmployee,
   deactivateEmployee,
@@ -64,6 +65,7 @@ const withEmployeeAuth = [
 ];
 
 // Register specific paths before /:id and before POST /
+router.post('/pay-password', withEmployeeAuth, verifyPayPassword);
 router.get('/import-template', withEmployeeAuth, downloadEmployeeImportTemplate);
 router.get('/sabari-pay-template', withEmployeeAuth, downloadSabariPayTemplate);
 

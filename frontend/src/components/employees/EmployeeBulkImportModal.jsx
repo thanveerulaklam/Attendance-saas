@@ -12,11 +12,13 @@ export default function EmployeeBulkImportModal({
   uploadPath = '/api/employees/bulk-import',
   downloadName = 'employee-import-template.xlsx',
   fileHint = null,
+  requireRatePassword = false,
 }) {
   const [file, setFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useAutoDismiss(null);
   const [result, setResult] = useState(null);
+  const [ratePassword, setRatePassword] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -24,6 +26,7 @@ export default function EmployeeBulkImportModal({
     setSubmitting(false);
     setToast(null);
     setResult(null);
+    setRatePassword('');
   }, [open]);
 
   const downloadTemplate = async () => {
@@ -57,6 +60,10 @@ export default function EmployeeBulkImportModal({
       setToast({ type: 'error', message: 'Choose an Excel or CSV file first.' });
       return;
     }
+    if (requireRatePassword && !ratePassword) {
+      setToast({ type: 'error', message: 'Enter the password to change hourly rates.' });
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -65,6 +72,7 @@ export default function EmployeeBulkImportModal({
 
       const formData = new FormData();
       formData.append('file', file);
+      if (requireRatePassword) formData.append('password', ratePassword);
 
       const res = await authFetch(uploadPath, {
         method: 'POST',
@@ -173,6 +181,19 @@ export default function EmployeeBulkImportModal({
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3">
+            {requireRatePassword ? (
+              <label className="block text-xs font-medium text-slate-700">
+                Password to change hourly rates
+                <input
+                  type="password"
+                  value={ratePassword}
+                  disabled={submitting}
+                  onChange={(ev) => setRatePassword(ev.target.value)}
+                  autoComplete="off"
+                  className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </label>
+            ) : null}
             <div>
               <label className="block text-xs font-medium text-slate-700">
                 Spreadsheet file

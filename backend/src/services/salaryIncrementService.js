@@ -231,6 +231,14 @@ async function getHistory(companyId, employeeId, branchContext = {}) {
 }
 
 async function applySalaryChange(companyId, body = {}, branchContext = {}) {
+  const profile = await pool.query(
+    `SELECT payroll_profile FROM companies WHERE id = $1`,
+    [companyId]
+  );
+  if (profile.rows[0]?.payroll_profile === 'sri_sabari_v1') {
+    const { assertStorePayRulesPassword } = require('./payrollProfiles/sriSabariPayroll');
+    await assertStorePayRulesPassword(body.password);
+  }
   const employeeId = parseEmployeeId(body.employee_id);
   const effectiveDate = normalizeEffectiveDate(body.effective_date);
   const notes = normalizeNotes(body.notes);

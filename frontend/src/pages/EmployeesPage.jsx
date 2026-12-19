@@ -733,6 +733,7 @@ export default function EmployeesPage() {
           uploadPath="/api/employees/sabari-pay-import"
           downloadName="sri-sabari-staff-pay.xlsx"
           fileHint="Columns: Name, Employee code, Gender (Male or Female), Week-off, Hourly rate. Pay cycle and join date are optional."
+          requireRatePassword
         />
       )}
 
@@ -741,6 +742,7 @@ export default function EmployeesPage() {
           open={showBulkImportModal}
           onClose={() => setShowBulkImportModal(false)}
           onComplete={handleBulkImportComplete}
+          requireRatePassword={sabariProfile}
         />
       )}
     </div>

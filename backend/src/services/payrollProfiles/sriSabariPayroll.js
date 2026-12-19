@@ -342,6 +342,7 @@ module.exports = {
   listCarry,
   unlockProfileConfig,
   updateProfileConfig,
+  assertStorePayRulesPassword,
   previewSriSabariLines,
   previewForEmployee,
   releaseCarryForPayroll,

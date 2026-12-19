@@ -465,7 +465,18 @@ async function processEmployeeImportRows(companyId, rows, headerMap, branchConte
  * API bulk import: skip existing employee_code, no upsert, no default shift.
  * @returns {Promise<{ created: number, skipped: number, failed: typeof processEmployeeImportRows extends ... failures } | { error: string, duplicates?: any[], maxRows?: number, rowCount?: number }>}
  */
+async function assertSabariImportPassword(companyId, branchContext) {
+  const profile = await pool.query(
+    `SELECT payroll_profile FROM companies WHERE id = $1`,
+    [companyId]
+  );
+  if (profile.rows[0]?.payroll_profile !== 'sri_sabari_v1') return;
+  const { assertStorePayRulesPassword } = require('./payrollProfiles/sriSabariPayroll');
+  await assertStorePayRulesPassword(branchContext?.ratePassword);
+}
+
 async function bulkImportEmployeesForApi(companyId, rows, headerMap, branchContext) {
+  await assertSabariImportPassword(companyId, branchContext);
   const duplicates = findDuplicateEmployeeCodesInSheet(rows, headerMap);
   if (duplicates.length > 0) {
     return { error: 'DUPLICATE_CODES_IN_SHEET', duplicates };
@@ -498,6 +509,7 @@ function todayYmd() {
  * New codes are created. Other companies should not call this.
  */
 async function importSabariPaySheet(companyId, rows, headerMap, branchContext) {
+  await assertSabariImportPassword(companyId, branchContext);
   const duplicates = findDuplicateEmployeeCodesInSheet(rows, headerMap);
   if (duplicates.length > 0) {
     return { error: 'DUPLICATE_CODES_IN_SHEET', duplicates };

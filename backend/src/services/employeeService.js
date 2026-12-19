@@ -6,11 +6,22 @@ const { assignShiftBulk, resolveShiftIdsForEmployeesOnDate } = require('./shiftA
 const { todayIstYmd, pgDateToYmd } = require('../utils/istDate');
 const { resolveNewSalary } = require('../utils/salaryChange');
 const { insertSalaryIncrement } = require('./salaryIncrementService');
+const { assertStorePayRulesPassword } = require('./payrollProfiles/sriSabariPayroll');
 const {
   validateCreateEmployee,
   validateUpdateEmployee,
 } = require('../validators/employeeValidator');
 const { replayWrongBranchPunchesForEmployee } = require('./deviceService');
+
+async function requireSabariRatePassword(companyId, password, branchContext = {}) {
+  if (branchContext.skipRatePassword) return;
+  const result = await pool.query(
+    `SELECT payroll_profile FROM companies WHERE id = $1`,
+    [companyId]
+  );
+  if (result.rows[0]?.payroll_profile !== 'sri_sabari_v1') return;
+  await assertStorePayRulesPassword(password);
+}
 
 // Employee limits per plan (aligned with landing-page pricing). Null = no default cap.
 const PLAN_EMPLOYEE_LIMITS = {
@@ -263,6 +274,7 @@ function branchFilterSql(allowedBranchIds, paramIndex, columnName = 'branch_id')
  * @param {object} [branchContext] - role, allowedBranchIds, defaultBranchId
  */
 async function createEmployee(companyId, data, branchContext = {}) {
+  await requireSabariRatePassword(companyId, data?.password || branchContext.ratePassword, branchContext);
   const countryCode = await getCompanyCountryCode(companyId);
   const payload = stripIndiaStatutoryForNonIn(validateCreateEmployee(data), countryCode, { isCreate: true });
 
@@ -600,6 +612,19 @@ async function updateEmployee(companyId, id, data, branchContext = {}) {
 
   if (Object.keys(updates).length === 0) {
     return getEmployeeById(companyId, id, branchContext);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'basic_salary')) {
+    const current = await pool.query(
+      `SELECT basic_salary FROM employees WHERE company_id = $1 AND id = $2`,
+      [companyId, id]
+    );
+    if (current.rowCount === 0) {
+      throw new AppError('Employee not found for this company', 404);
+    }
+    if (Number(current.rows[0].basic_salary) !== Number(updates.basic_salary)) {
+      await requireSabariRatePassword(companyId, data?.password || branchContext.ratePassword, branchContext);
+    }
   }
 
   if (updates.branch_id != null) {

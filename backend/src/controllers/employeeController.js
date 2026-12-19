@@ -22,6 +22,21 @@ const branchContext = (req) => ({
   allowedBranchIds: req.allowedBranchIds,
   defaultBranchId: req.defaultBranchId,
   userId: req.user?.user_id ?? null,
+  ratePassword: req.body?.password || null,
+});
+
+const verifyPayPassword = asyncHandler(async (req, res) => {
+  const companyId = req.companyId;
+  const profile = await pool.query(
+    `SELECT payroll_profile FROM companies WHERE id = $1`,
+    [companyId]
+  );
+  if (profile.rows[0]?.payroll_profile !== 'sri_sabari_v1') {
+    throw new AppError('This password is only used for this store', 400);
+  }
+  const { assertStorePayRulesPassword } = require('../services/payrollProfiles/sriSabariPayroll');
+  await assertStorePayRulesPassword(req.body?.password);
+  return res.json({ success: true });
 });
 
 const createEmployee = asyncHandler(async (req, res) => {
@@ -407,6 +422,7 @@ module.exports = {
   downloadSabariPayTemplate,
   importSabariPaySheet,
   bulkImportEmployees,
+  verifyPayPassword,
   getEmployeeById,
   updateEmployee,
   deactivateEmployee,

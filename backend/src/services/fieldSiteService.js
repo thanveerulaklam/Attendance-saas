@@ -270,7 +270,7 @@ async function createFieldEmployee(companyId, body = {}, branchContext = {}) {
       attendance_channel: attendanceChannel,
       ...(body.branch_id != null && body.branch_id !== '' ? { branch_id: Number(body.branch_id) } : {}),
     },
-    branchContext
+    { ...branchContext, skipRatePassword: true }
   );
 
   const sites = await setEmployeeFieldSites(companyId, employee.id, siteIds);

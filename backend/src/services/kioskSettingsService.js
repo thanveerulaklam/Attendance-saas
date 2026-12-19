@@ -136,7 +136,7 @@ async function createKioskEmployee(kiosk, body) {
       salary_type: parsed.salaryType,
       ...(shift.rowCount ? { shift_id: Number(shift.rows[0].id) } : {}),
     },
-    { role: 'admin' }
+    { role: 'admin', skipRatePassword: true }
   );
 }
 

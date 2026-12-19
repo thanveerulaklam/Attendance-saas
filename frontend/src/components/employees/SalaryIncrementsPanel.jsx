@@ -101,6 +101,8 @@ export default function SalaryIncrementsPanel() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useAutoDismiss('');
+  const [sabariProfile, setSabariProfile] = useState(false);
+  const [ratePassword, setRatePassword] = useState('');
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const fmt = (value) => formatMoneyWithSymbol(value, currency);
@@ -108,8 +110,14 @@ export default function SalaryIncrementsPanel() {
   useEffect(() => {
     authFetch('/api/company', { headers: { 'Content-Type': 'application/json' } })
       .then((res) => (res.ok ? res.json() : null))
-      .then((json) => setCurrency(json?.data?.currency || 'INR'))
-      .catch(() => setCurrency('INR'));
+      .then((json) => {
+        setCurrency(json?.data?.currency || 'INR');
+        setSabariProfile(json?.data?.payroll_profile === 'sri_sabari_v1');
+      })
+      .catch(() => {
+        setCurrency('INR');
+        setSabariProfile(false);
+      });
   }, []);
 
   const loadEmployees = async () => {
@@ -202,6 +210,7 @@ export default function SalaryIncrementsPanel() {
       };
       if (mode === 'set') body.new_salary = preview.next;
       else body.change_amount = preview.delta;
+      if (sabariProfile) body.password = ratePassword;
 
       const res = await authFetch('/api/salary-increments', {
         method: 'POST',
@@ -491,6 +500,22 @@ export default function SalaryIncrementsPanel() {
                 />
               </label>
 
+              {sabariProfile ? (
+                <label className="block text-[11px] font-medium text-slate-600">
+                  Password to change the hourly rate
+                  <input
+                    type="password"
+                    value={ratePassword}
+                    onChange={(e) => {
+                      setRatePassword(e.target.value);
+                      setFormError('');
+                    }}
+                    autoComplete="off"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary-300 focus:outline-none focus:ring-2 focus:ring-primary-100"
+                  />
+                </label>
+              ) : null}
+
               <label className="block text-[11px] font-medium text-slate-600">
                 Note
                 <textarea
@@ -524,7 +549,7 @@ export default function SalaryIncrementsPanel() {
 
               <button
                 type="submit"
-                disabled={saving || !amount.trim() || Boolean(preview?.error)}
+                disabled={saving || !amount.trim() || Boolean(preview?.error) || (sabariProfile && !ratePassword)}
                 className="inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save salary change'}
