@@ -196,7 +196,7 @@ function isLate(minutes, config) {
   return Number(minutes) > cutoff;
 }
 
-function dayFacts(date, hours, firstMinutes, config, gender) {
+function dayFacts(date, hours, firstMinutes, config, gender, insideMinutes = 0) {
   const required = config.requiredHours[gender];
   const otRule = config.ot[gender];
   const inside = Number(hours || 0);
@@ -204,7 +204,10 @@ function dayFacts(date, hours, firstMinutes, config, gender) {
   const short = inside > 0 && inside < required;
   const absent = inside <= 0;
   const sunday = weekday(date) === 0;
-  const ot = !sunday && inside > otRule.aboveHours;
+  // Use the same whole minutes printed on the payslip. A few seconds past
+  // 13:00 must not pay overtime while the slip still shows 13:00.
+  const otMinutes = Math.round(Number(otRule.aboveHours) * 60);
+  const ot = !sunday && Number(insideMinutes || 0) > otMinutes;
   const sundayBonus =
     sunday && !late && !short && !absent && inside >= required ? config.sundayBonus[gender] : 0;
   return {
@@ -318,7 +321,14 @@ function calculateSriSabari(input) {
   for (let cursor = addDays(firstWeek, -1); cursor <= addDays(lastWeek, 8); cursor = addDays(cursor, 1)) {
     factsByDate.set(
       cursor,
-      dayFacts(cursor, hours.get(cursor) || 0, firstInMinutes.has(cursor) ? firstInMinutes.get(cursor) : null, config, gender)
+      dayFacts(
+        cursor,
+        hours.get(cursor) || 0,
+        firstInMinutes.has(cursor) ? firstInMinutes.get(cursor) : null,
+        config,
+        gender,
+        insideMinutes.get(cursor) || 0
+      )
     );
   }
 

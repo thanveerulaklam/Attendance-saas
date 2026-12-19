@@ -140,6 +140,30 @@ test('overtime is a flat amount only after the threshold, including one minute',
     punches: shift('2026-09-28', 10, 0, 21, 31),
   }));
   assert.equal(ladyOver.otPay, 25);
+
+  const secondsPastThirteen = calculateSriSabari(base({
+    rangeStart: '2026-09-28',
+    rangeEnd: '2026-09-28',
+    punches: [
+      { type: 'in', at: new Date('2026-09-28T10:00:00+05:30').getTime(), ymd: '2026-09-28', minutes: 10 * 60 },
+      { type: 'out', at: new Date('2026-09-28T23:00:17+05:30').getTime(), ymd: '2026-09-28', minutes: 23 * 60 },
+    ],
+  }));
+  assert.equal(secondsPastThirteen.explanation.days[0].insideMinutes, 780);
+  assert.equal(secondsPastThirteen.otPay, 0);
+
+  const ladySecondsPast = calculateSriSabari(base({
+    gender: 'female',
+    hourlyRate: 40,
+    rangeStart: '2026-09-28',
+    rangeEnd: '2026-09-28',
+    punches: [
+      { type: 'in', at: new Date('2026-09-28T10:00:00+05:30').getTime(), ymd: '2026-09-28', minutes: 10 * 60 },
+      { type: 'out', at: new Date('2026-09-28T21:30:20+05:30').getTime(), ymd: '2026-09-28', minutes: 21 * 60 + 30 },
+    ],
+  }));
+  assert.equal(ladySecondsPast.explanation.days[0].insideMinutes, 690);
+  assert.equal(ladySecondsPast.otPay, 0);
 });
 
 test('punches saved as in are paired in order, the same way attendance shows them', () => {
