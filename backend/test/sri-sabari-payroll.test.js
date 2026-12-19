@@ -6,6 +6,7 @@ const {
   isSriSabariProfile,
   isPartTimeShiftName,
   mergeSriSabariTotals,
+  weekStartSunday,
   DEFAULT_CONFIG,
 } = require('../src/services/payrollProfiles/sriSabari');
 const { parseGender, parseWeekOffDay } = require('../src/services/employeeBulkImportService');
@@ -353,6 +354,31 @@ test('a fully empty week is 600 for a man and 400 for a woman, with no extra Sun
   assert.equal(woman.absenceDeduction, 400);
   assert.equal(woman.sundayAbsentDeduction, 0);
   assert.equal(woman.ruleDeductions, 400);
+});
+
+test('a month that starts mid-week still reads punches from that week Sunday', () => {
+  assert.equal(weekStartSunday('2026-12-01'), '2026-11-29');
+  assert.equal(weekStartSunday('2026-11-01'), '2026-11-01');
+  assert.equal(weekStartSunday('2027-01-01'), '2026-12-27');
+
+  const weekDays = ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05'];
+  const punches = weekDays.flatMap((date) => shift(date, 10, 0, 21, 0));
+  const december = calculateSriSabari(base({
+    weekOffDay: 4,
+    rangeStart: '2026-12-01',
+    rangeEnd: '2026-12-31',
+    punches,
+  }));
+  assert.equal(december.weekBonus, 300);
+  assert.equal(december.hourlyPay, 550 * 4);
+
+  const missingSunday = calculateSriSabari(base({
+    weekOffDay: 4,
+    rangeStart: '2026-12-01',
+    rangeEnd: '2026-12-31',
+    punches: punches.filter((punch) => punch.ymd !== '2026-11-29'),
+  }));
+  assert.equal(missingSunday.weekBonus, 0);
 });
 
 test('full week pays once in the Saturday month, and a late October day cancels it', () => {

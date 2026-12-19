@@ -17,6 +17,7 @@ const {
   isSriSabariProfile,
   isPartTimeShiftName,
   addDays,
+  weekStartSunday,
 } = require('./sriSabari');
 
 async function loadCompanyProfile(client, companyId) {
@@ -127,7 +128,10 @@ async function settleSriSabari(client, {
   const profile = await loadCompanyProfile(client, companyId);
   if (!profile) return null;
   assertEmployeeReady(employee);
-  const punches = await loadPunches(client, companyId, employee.id, rangeStart, rangeEnd);
+  // A month can start mid-week. The Saturday settlement still needs every day
+  // from that week's Sunday, including days in the previous month.
+  const punchFrom = weekStartSunday(String(rangeStart).slice(0, 10));
+  const punches = await loadPunches(client, companyId, employee.id, punchFrom, rangeEnd);
   const shiftName = await loadShiftName(client, companyId, employee.id, rangeEnd);
   const pendingCarry = await loadPendingCarry(client, companyId, employee.id);
   let calculated;
